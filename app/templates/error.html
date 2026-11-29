@@ -1,74 +1,13 @@
-<!DOCTYPE html>
-<html lang="es">
-
-<head>
-
-    <meta charset="UTF-8">
-
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
-    <title>Cerberos | Error de seguridad</title>
-
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='style.css') }}">
-
-</head>
-
-<body>
-
-    <main class="container">
-
-        <section class="card">
-
-            <div class="brand">
-                CERBEROS
-            </div>
-
-            <p class="subtitle">
-                Mesa de ayuda TI y control de accesos
-            </p>
-
-            <hr>
-
-            <div class="error-status">
-                Alerta de seguridad
-            </div>
-
-            <h1>Error de autenticación</h1>
-
-            <p>{{ message }}</p>
-
-            <p>
-                No fue posible completar la solicitud
-                de forma segura.
-            </p>
-
-            <a class="button"
-               href="{{ url_for('index') }}">
-
-                Volver al inicio
-
-            </a>
-
-            <div class="security">
-
-                <p>Tu seguridad es nuestra prioridad.</p>
-
-                <p>Cerberos | Control de accesos</p>
-
-            </div>
-
-        </section>
-
-    </main>
-
-    <footer>
-
-        Cerberos | Proyecto de Ciberseguridad II
-
-    </footer>
-
-</body>
-
-</html>
+{% extends "base.html" %}
+{% block titulo %}No se pudo completar{% endblock %}
+{% macro cuerpo() %}
+<section class="tarjeta tarjeta--holgada">
+    <h1 class="credencial__frase">{{ message }}</h1>
+    <div class="acciones">
+        <a class="boton" href="{{ url_for('dashboard') }}">Volver al panel</a>
+        <a class="boton boton--claro" href="{{ url_for('login') }}">Iniciar sesión de nuevo</a>
+    </div>
+</section>
+{% endmacro %}
+{% block solo %}{{ cuerpo() }}{% endblock %}
+{% block contenido %}{{ cuerpo() }}{% endblock %}

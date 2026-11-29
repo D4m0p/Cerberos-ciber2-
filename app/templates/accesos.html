@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block titulo %}Solicitudes de acceso{% endblock %}
+{% block contenido %}
+{% if puede_crear %}
+<section class="tarjeta tarjeta--holgada">
+    <h2>Pedir un acceso</h2>
+    <form class="formulario" action="{{ url_for('acceso_nuevo') }}" method="POST">
+        {{ ui.csrf() }}
+        <div class="campo">
+            <label for="sistema">Sistema o recurso</label>
+            <input id="sistema" name="sistema" maxlength="120" required placeholder="Por ejemplo: carpeta compartida de Finanzas">
+        </div>
+        <div class="campo">
+            <label for="motivo">Para qué lo necesita</label>
+            <textarea id="motivo" name="motivo" maxlength="2000" required></textarea>
+        </div>
+        <div class="acciones"><button class="boton boton--acento" type="submit">Enviar a mi jefe de área</button></div>
+    </form>
+</section>
+{% endif %}
+
+<section class="tarjeta">
+    <div class="encabezado">
+        <h1>Solicitudes de acceso</h1>
+        <p>Se piden, las aprueba el jefe de área y las otorga TI</p>
+    </div>
+    <div class="lista">
+        {% for s in solicitudes %}
+        <div class="item">
+            <div class="item__numero">{{ s.id }}</div>
+            <div>
+                <p class="item__titulo">{{ s.sistema }}</p>
+                <p class="item__texto">{{ s.motivo }}</p>
+                <div class="item__meta">
+                    <span class="etiqueta">Pide {{ s.creador_usuario }}</span>
+                    <span class="etiqueta">Área {{ s.area }}</span>
+                    {% if s.aprobador_usuario %}<span class="etiqueta">{{ 'Aprobó' if s.estado in ('APROBADA', 'EJECUTADA') else 'Decidió' }} {{ s.aprobador_usuario }}</span>{% endif %}
+                    {% if s.ejecutor_usuario %}<span class="etiqueta">Otorgó {{ s.ejecutor_usuario }}</span>{% endif %}
+                </div>
+            </div>
+            <div class="item__lado">
+                {{ ui.estado(s.estado) }}
+                {% if s.puede_decidir %}
+                <div class="acciones">
+                    <form class="en-linea" action="{{ url_for('acceso_accion', solicitud_id=s.id, accion='aprobar') }}" method="POST" data-confirmar="¿Aprobar el acceso a {{ s.sistema }} para {{ s.creador_usuario }}?">
+                        {{ ui.csrf() }}<button class="boton boton--chico" type="submit">Aprobar</button>
+                    </form>
+                    <form class="en-linea" action="{{ url_for('acceso_accion', solicitud_id=s.id, accion='rechazar') }}" method="POST" data-confirmar="¿Rechazar la solicitud de {{ s.creador_usuario }}?">
+                        {{ ui.csrf() }}<button class="boton boton--chico boton--peligro" type="submit">Rechazar</button>
+                    </form>
+                </div>
+                {% endif %}
+                {% if s.puede_ejecutar %}
+                <form class="en-linea" action="{{ url_for('acceso_accion', solicitud_id=s.id, accion='ejecutar') }}" method="POST" data-confirmar="¿Confirma que otorgó el acceso a {{ s.sistema }}?">
+                    {{ ui.csrf() }}<button class="boton boton--chico boton--acento" type="submit">Otorgar acceso</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        {% else %}
+        <div class="vacio">
+            {% if puede_crear %}No ha pedido accesos todavía.
+            {% elif 'ROL_JEFE_AREA' in roles %}Su equipo no tiene solicitudes.
+            {% else %}No hay solicitudes que pueda ver.{% endif %}
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}

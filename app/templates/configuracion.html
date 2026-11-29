@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block titulo %}Configuración{% endblock %}
+{% block contenido %}
+<section class="tarjeta tarjeta--holgada">
+    <div class="encabezado">
+        <h1>Configuración de seguridad</h1>
+        <p>Solo lectura</p>
+    </div>
+    <dl class="datos">
+        <dt>Emisor de tokens</dt><dd><code>{{ config.emisor }}</code></dd>
+        <dt>Cliente OIDC</dt><dd><code>{{ config.cliente }}</code></dd>
+        <dt>Audiencia de la API</dt><dd><code>{{ config.audiencia_api }}</code></dd>
+        <dt>Firma aceptada</dt><dd>{{ config.algoritmos_jwt | join(', ') }}</dd>
+        <dt>TOTP obligatorio</dt><dd>{{ config.roles_con_totp_obligatorio | join(', ') }}</dd>
+        <dt>Estados de ticket</dt><dd>{{ config.estados_ticket | join(', ') }}</dd>
+        <dt>Prioridades</dt><dd>{{ config.prioridades | join(', ') }}</dd>
+    </dl>
+    <h3 class="rotulo">Separación de funciones</h3>
+    <ul class="filas">
+        {% for regla in config.separacion_de_funciones %}<li><span></span><span>{{ regla }}</span><span></span></li>{% endfor %}
+    </ul>
+</section>
+{% endblock %}

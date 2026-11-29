@@ -186,7 +186,7 @@ sola junto con los contenedores.
 |---|---|---|---|---|---|---|
 | ROL_EMPLEADO | propios | sí | propias | sí | no | propias |
 | ROL_TECNICO | asignados | no | todas | no | no | globales |
-| ROL_SUPERVISOR | su área | no | todas | no | no | globales |
+| ROL_SUPERVISOR | todos (los asigna) | no | todas | no | no | globales |
 | ROL_JEFE_AREA | su área | no | su área | no | no | su área |
 | ROL_AUDITOR | todos | no | todas | no | sí | globales |
 | ROL_ADMIN | todos | no | todas | no | sí | globales |

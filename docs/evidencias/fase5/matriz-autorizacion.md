@@ -16,7 +16,7 @@
 |---|---|---|---|---|---|---|---|---|---|---|
 | ROL_ADMIN | Todos | No | No | Lectura | Todos | No | No | No | Lectura | Globales |
 | ROL_TECNICO | Visibles/asignados | No | Asignados | Asignados | Todos | No | No | Aprobados | No | Globales |
-| ROL_SUPERVISOR | Su área | No | Su área | Su área | Todos | No | No | No | No | Globales |
+| ROL_SUPERVISOR | Todos | No | Todos (estado, prioridad y técnico) | Todos | Todos | No | No | No | No | Globales |
 | ROL_JEFE_AREA | Su área | No | No | Lectura según visibilidad | Su área | No | Su área, excepto propias | No | No | Su área |
 | ROL_AUDITOR | Todos | No | No | Lectura | Todos | No | No | No | Lectura | Globales |
 | ROL_EMPLEADO | Propios | Sí | Propios (título y descripción) | Propios | Propios | Sí | No | No | No | Propias |
@@ -47,7 +47,7 @@ Administra la operación y puede consultar información general y auditoría. No
 Atiende tickets asignados y ejecuta solicitudes previamente aprobadas. No crea tickets en nombre de empleados, no aprueba solicitudes y no consulta auditoría.
 
 **ROL_SUPERVISOR**
-Gestiona tickets de su área, incluyendo estado y prioridad, y puede asignar responsables. No aprueba solicitudes de acceso ni ejecuta solicitudes.
+Es el supervisor de la mesa de ayuda de TI: ve todos los tickets, define estado y prioridad y los asigna a un técnico. (El área de un ticket es la de quien lo abre; limitarlo a "su área" dejaba al supervisor de TI sin tickets y el flujo no avanzaba.) No aprueba solicitudes de acceso ni ejecuta solicitudes.
 
 **ROL_JEFE_AREA**
 Consulta información de su área y aprueba o rechaza solicitudes de esa misma área. No puede aprobar ni rechazar solicitudes propias y no puede ejecutar solicitudes.
@@ -73,6 +73,8 @@ Solo puede consultar estadísticas agregadas. No tiene acceso a tickets, solicit
 ### 6. Alcance y observaciones pendientes
 
 - `/api/salud` es una ruta pública destinada a comprobar disponibilidad; no expone información operativa.
-- La asignación de `tecnico_sub` todavía no valida contra un registro local que el destinatario exista y tenga el rol ROL_TECNICO. La base de datos actual no contiene una tabla de usuarios. Debe integrarse esa comprobación antes de considerar completa la validación de asignaciones.
+- La asignación de `tecnico_sub` se valida contra la tabla `usuarios` (datos del último token validado de cada persona): solo se acepta a alguien con ROL_TECNICO. `GET /api/tecnicos` entrega la lista al supervisor.
+- Nadie borra registros: `DELETE /api/tickets/<id>` y `DELETE /api/accesos/<id>` responden 403 y quedan en la auditoría (CP-05).
+- `GET /api/config` solo para ROL_ADMIN con el scope `config:admin` (CP-08).
 - La validación de propiedad entre dos cuentas diferentes requiere pruebas con usuarios separados. Esa prueba queda para la persona responsable de disponer de esas cuentas.
 - La matriz describe las reglas del código revisado y no sustituye las pruebas de integración con todos los roles.

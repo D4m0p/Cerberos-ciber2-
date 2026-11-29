@@ -13,7 +13,8 @@ from flask import (
     redirect,
     url_for,
     session,
-    request
+    request,
+    flash
 )
 
 from flask_session import Session
@@ -131,6 +132,10 @@ def login_required(function):
 
 @app.route("/")
 def index():
+
+    # Con sesion activa, la portada es el panel
+    if "user" in session and time.time() < session.get("session_until", 0):
+        return redirect(url_for("dashboard"))
 
     return render_template(
         "index.html",
@@ -420,11 +425,14 @@ def callback():
 @login_required
 def dashboard():
 
-    return render_template(
+    # Las estadisticas tambien registran al usuario en la API
+    # (asi los tecnicos aparecen disponibles para asignar).
+    _, estadisticas = llamar_api("GET", "/estadisticas")
+
+    return pagina(
         "dashboard.html",
-        user=session["user"],
-        csrf_token=session["csrf_token"],
-        realm=Config.KEYCLOAK_REALM
+        activo="panel",
+        estadisticas=estadisticas if isinstance(estadisticas, dict) else None
     )
 # ==========================================
 # 11. RENOVACION DEL ACCESS TOKEN
@@ -715,11 +723,7 @@ def panel_ti():
             message="Acceso denegado: se requiere pertenecer al área TI."
         ), 403
 
-    return render_template(
-        "panel_ti.html",
-        user=session["user"],
-        csrf_token=session["csrf_token"]
-    )
+    return pagina("panel_ti.html", activo="panel")
 
 
 # Llamadas que se prueban con el token del usuario conectado.
@@ -737,6 +741,9 @@ PRUEBAS_API = [
     }),
     ("Consultar auditoría", "GET", "/api/auditoria", None),
     ("Consultar estadísticas", "GET", "/api/estadisticas", None),
+    ("Listar técnicos para asignar", "GET", "/api/tecnicos", None),
+    ("Ver configuración del sistema (CP-08)", "GET", "/api/config", None),
+    ("Borrar el ticket 1 (CP-05)", "DELETE", "/api/tickets/1", None),
 ]
 
 
@@ -808,12 +815,303 @@ def pruebas_api():
 
     logger.info("API_TESTS_RUN")
 
+    return pagina("pruebas.html", activo="panel", resultados=resultados)
+
+
+# ==========================================
+# 13c. PANTALLAS DE LA MESA DE AYUDA
+# ==========================================
+# Todas las pantallas consultan la API con el access token del usuario.
+# La autorizacion real ocurre en la API; aqui solo se decide que botones
+# mostrar. Si alguien fuerza una accion, la API la niega y la audita.
+
+def roles_usuario():
+    return set(session.get("user", {}).get("roles", []))
+
+
+def csrf_valido():
+    recibido = request.form.get("csrf_token", "")
+    esperado = session.get("csrf_token", "")
+    return bool(esperado) and secrets.compare_digest(recibido, esperado)
+
+
+def llamar_api(metodo, ruta, datos=None, params=None):
+    """Llama a la API propia por HTTPS. Devuelve (codigo, cuerpo)."""
+    access_token = obtener_access_token()
+
+    if access_token is None:
+        return None, None
+
+    try:
+        respuesta = requests.request(
+            metodo,
+            Config.APP_BASE_URL + "/api" + ruta,
+            headers={"Authorization": f"Bearer {access_token}"},
+            json=datos,
+            params=params,
+            verify=APP_CA_CERT,
+            timeout=10
+        )
+    except requests.RequestException as error:
+        logger.warning("API_CALL_FAILED: %s", type(error).__name__)
+        return 503, {"message": "La API no respondió."}
+
+    try:
+        cuerpo = respuesta.json()
+    except ValueError:
+        cuerpo = None
+
+    return respuesta.status_code, cuerpo
+
+
+def mensaje_api(codigo, cuerpo, exito):
+    """Guarda un aviso para la siguiente pantalla segun la respuesta."""
+    if codigo is not None and codigo < 400:
+        flash(exito, "ok")
+    else:
+        texto = (cuerpo or {}).get("message") or (cuerpo or {}).get("error") or "Error"
+        flash(f"La API rechazó la operación (HTTP {codigo}): {texto}", "error")
+
+
+def pagina(plantilla, **contexto):
+    """Renderiza con los datos comunes de todas las pantallas."""
+    roles = roles_usuario()
+
     return render_template(
-        "pruebas.html",
+        plantilla,
         user=session["user"],
+        roles=roles,
         csrf_token=session["csrf_token"],
-        resultados=resultados
+        realm=Config.KEYCLOAK_REALM,
+        session_until=session.get("session_until", 0),
+        # Secciones visibles en la navegacion (la API decide de verdad)
+        nav_mesa=bool(roles - {"ROL_INVITADO"}),
+        nav_auditoria=bool(roles & {"ROL_ADMIN", "ROL_AUDITOR"}),
+        **contexto
     )
+
+
+def sin_sesion_o_error(codigo, cuerpo):
+    """Respuesta comun cuando la API no entrega los datos."""
+    if codigo is None:
+        return redirect(url_for("login"))
+
+    texto = (cuerpo or {}).get("message") or (cuerpo or {}).get("error") or "Error"
+    return render_template(
+        "error.html",
+        message=f"La API respondió HTTP {codigo}: {texto}"
+    ), codigo
+
+
+# ---------- Tickets ----------
+
+@app.route("/tickets")
+@login_required
+def tickets():
+    codigo, lista = llamar_api("GET", "/tickets")
+
+    if codigo != 200:
+        return sin_sesion_o_error(codigo, lista)
+
+    return pagina(
+        "tickets.html",
+        activo="tickets",
+        tickets=lista,
+        puede_crear="ROL_EMPLEADO" in roles_usuario()
+    )
+
+
+@app.route("/tickets/nuevo", methods=["POST"])
+@login_required
+def ticket_nuevo():
+    if not csrf_valido():
+        return "Solicitud no autorizada", 403
+
+    codigo, cuerpo = llamar_api("POST", "/tickets", {
+        "titulo": request.form.get("titulo", ""),
+        "descripcion": request.form.get("descripcion", "")
+    })
+    mensaje_api(codigo, cuerpo, "Ticket creado.")
+
+    if codigo == 201:
+        return redirect(url_for("ticket_detalle", ticket_id=cuerpo["ticket_id"]))
+
+    return redirect(url_for("tickets"))
+
+
+@app.route("/tickets/<int:ticket_id>")
+@login_required
+def ticket_detalle(ticket_id):
+    codigo, ticket = llamar_api("GET", f"/tickets/{ticket_id}")
+
+    if codigo != 200:
+        return sin_sesion_o_error(codigo, ticket)
+
+    _, comentarios = llamar_api("GET", f"/tickets/{ticket_id}/comentarios")
+
+    roles = roles_usuario()
+    sub = session["user"]["sub"]
+
+    es_creador = "ROL_EMPLEADO" in roles and ticket["creador_sub"] == sub
+    es_tecnico = "ROL_TECNICO" in roles and ticket.get("tecnico_sub") == sub
+    es_supervisor = "ROL_SUPERVISOR" in roles
+
+    tecnicos = []
+    if es_supervisor:
+        codigo_t, lista_t = llamar_api("GET", "/tecnicos")
+        tecnicos = lista_t if codigo_t == 200 else []
+
+    return pagina(
+        "ticket.html",
+        activo="tickets",
+        ticket=ticket,
+        comentarios=comentarios if isinstance(comentarios, list) else [],
+        tecnicos=tecnicos,
+        estados=["ABIERTO", "EN_PROCESO", "RESUELTO", "CERRADO"],
+        prioridades=["BAJA", "MEDIA", "ALTA", "CRITICA"],
+        puede_editar_texto=es_creador,
+        puede_cambiar_estado=es_tecnico or es_supervisor,
+        puede_asignar=es_supervisor,
+        puede_comentar=es_creador or es_tecnico or es_supervisor
+    )
+
+
+@app.route("/tickets/<int:ticket_id>/actualizar", methods=["POST"])
+@login_required
+def ticket_actualizar(ticket_id):
+    if not csrf_valido():
+        return "Solicitud no autorizada", 403
+
+    # Solo se envian los campos que el formulario trae
+    cambios = {}
+    for campo in ("titulo", "descripcion", "estado", "prioridad"):
+        valor = request.form.get(campo)
+        if valor:
+            cambios[campo] = valor
+
+    if "tecnico_sub" in request.form:
+        cambios["tecnico_sub"] = request.form["tecnico_sub"] or None
+
+    codigo, cuerpo = llamar_api("PATCH", f"/tickets/{ticket_id}", cambios)
+    mensaje_api(codigo, cuerpo, "Ticket actualizado.")
+
+    return redirect(url_for("ticket_detalle", ticket_id=ticket_id))
+
+
+@app.route("/tickets/<int:ticket_id>/comentar", methods=["POST"])
+@login_required
+def ticket_comentar(ticket_id):
+    if not csrf_valido():
+        return "Solicitud no autorizada", 403
+
+    codigo, cuerpo = llamar_api(
+        "POST",
+        f"/tickets/{ticket_id}/comentarios",
+        {"contenido": request.form.get("contenido", "")}
+    )
+    mensaje_api(codigo, cuerpo, "Comentario agregado.")
+
+    return redirect(url_for("ticket_detalle", ticket_id=ticket_id))
+
+
+# ---------- Solicitudes de acceso ----------
+
+@app.route("/accesos")
+@login_required
+def accesos():
+    codigo, lista = llamar_api("GET", "/accesos")
+
+    if codigo != 200:
+        return sin_sesion_o_error(codigo, lista)
+
+    roles = roles_usuario()
+    sub = session["user"]["sub"]
+    area = session["user"].get("area")
+
+    # Acciones que se muestran en cada fila (la API vuelve a comprobarlas)
+    for s in lista:
+        s["puede_decidir"] = (
+            "ROL_JEFE_AREA" in roles
+            and s["estado"] == "PENDIENTE"
+            and s["area"] == area
+            and s["creador_sub"] != sub
+        )
+        s["puede_ejecutar"] = (
+            "ROL_TECNICO" in roles
+            and s["estado"] == "APROBADA"
+            and s.get("aprobador_sub") != sub
+        )
+
+    return pagina(
+        "accesos.html",
+        activo="accesos",
+        solicitudes=lista,
+        puede_crear="ROL_EMPLEADO" in roles
+    )
+
+
+@app.route("/accesos/nueva", methods=["POST"])
+@login_required
+def acceso_nuevo():
+    if not csrf_valido():
+        return "Solicitud no autorizada", 403
+
+    codigo, cuerpo = llamar_api("POST", "/accesos", {
+        "sistema": request.form.get("sistema", ""),
+        "motivo": request.form.get("motivo", "")
+    })
+    mensaje_api(codigo, cuerpo, "Solicitud enviada a su jefe de área.")
+
+    return redirect(url_for("accesos"))
+
+
+@app.route("/accesos/<int:solicitud_id>/<accion>", methods=["POST"])
+@login_required
+def acceso_accion(solicitud_id, accion):
+    if not csrf_valido():
+        return "Solicitud no autorizada", 403
+
+    textos = {
+        "aprobar": "Solicitud aprobada.",
+        "rechazar": "Solicitud rechazada.",
+        "ejecutar": "Acceso otorgado: solicitud ejecutada."
+    }
+
+    if accion not in textos:
+        return "Acción no válida", 404
+
+    codigo, cuerpo = llamar_api("POST", f"/accesos/{solicitud_id}/{accion}")
+    mensaje_api(codigo, cuerpo, textos[accion])
+
+    return redirect(url_for("accesos"))
+
+
+# ---------- Auditoria y configuracion ----------
+
+@app.route("/auditoria")
+@login_required
+def auditoria():
+    filtro = request.args.get("resultado", "")
+    codigo, registros = llamar_api(
+        "GET", "/auditoria",
+        params={"resultado": filtro} if filtro else None
+    )
+
+    if codigo != 200:
+        return sin_sesion_o_error(codigo, registros)
+
+    return pagina("auditoria.html", activo="auditoria", registros=registros, filtro=filtro)
+
+
+@app.route("/configuracion")
+@login_required
+def configuracion():
+    codigo, datos = llamar_api("GET", "/config")
+
+    if codigo != 200:
+        return sin_sesion_o_error(codigo, datos)
+
+    return pagina("configuracion.html", activo="panel", config=datos)
 
 
 # ==========================================

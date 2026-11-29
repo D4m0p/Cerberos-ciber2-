@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block titulo %}Auditoría{% endblock %}
+{% block contenido %}
+<section class="tarjeta">
+    <div class="encabezado">
+        <h1>Auditoría</h1>
+        <div class="acciones">
+            <a class="pildora {{ 'pildora--activa' if not filtro }}" href="{{ url_for('auditoria') }}">Todo</a>
+            <a class="pildora {{ 'pildora--activa' if filtro == 'DENEGADO' }}" href="{{ url_for('auditoria', resultado='DENEGADO') }}">Denegados</a>
+            <a class="pildora {{ 'pildora--activa' if filtro == 'EXITOSO' }}" href="{{ url_for('auditoria', resultado='EXITOSO') }}">Permitidos</a>
+        </div>
+    </div>
+    <p class="rotulo">Los últimos 200 eventos. Nadie puede modificar ni borrar este registro desde la aplicación.</p>
+    {%- set MOTIVOS = {
+        "forbidden": "Su rol no permite la operación",
+        "insufficient_scope": "Su token no trae el permiso (scope)",
+        "invalid_token": "Token inválido, vencido o alterado",
+        "unauthorized": "Petición sin token",
+        "no_permitted_changes": "Intentó cambiar campos que no le tocan",
+        "self_approval_forbidden": "Intentó decidir sobre su propia solicitud",
+        "approver_cannot_execute": "Quien aprobó intentó ejecutar"
+    } -%}
+    <div class="tabla-contenedor">
+        <table>
+            <tr><th class="corto">Fecha (UTC)</th><th>Usuario</th><th>Operación</th><th>Resultado</th><th>Motivo</th></tr>
+            {% for r in registros %}
+            {%- set partes = (r.detalle or '').split(' usuario=')[0].split(' ') -%}
+            <tr class="{{ 'fila--denegada' if r.resultado == 'DENEGADO' }}">
+                <td class="corto">{{ ui.fecha(r.fecha) }}</td>
+                <td>{{ r.usuario or ('sin sesión' if r.usuario_sub == 'anonimo' else 'usuario') }}</td>
+                <td>
+                    {% if r.resultado == 'DENEGADO' %}<code>{{ r.accion }} {{ r.recurso }}</code>
+                    {% else %}{{ r.accion | capitalize }} {{ r.recurso | lower | replace('_', ' ') }}{% if r.recurso_id %} {{ r.recurso_id }}{% endif %}{% endif %}
+                </td>
+                <td class="corto">{{ ui.estado(r.resultado) }}</td>
+                <td class="texto-gris">
+                    {% if r.resultado == 'DENEGADO' %}{{ MOTIVOS.get(partes[2] if partes | length > 2 else '', partes | join(' ')) }} ({{ partes[1] if partes | length > 1 else '' }}){% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="texto-gris">No hay eventos con este filtro.</td></tr>
+            {% endfor %}
+        </table>
+    </div>
+</section>
+{% endblock %}

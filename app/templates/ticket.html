@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block titulo %}Ticket {{ ticket.id }}{% endblock %}
+{% block contenido %}
+<section class="tarjeta tarjeta--holgada">
+    <div class="encabezado">
+        <h1>{{ ticket.titulo }}</h1>
+        {{ ui.estado(ticket.estado) }}
+    </div>
+    <p>{{ ticket.descripcion }}</p>
+    <dl class="datos">
+        <dt>Número</dt><dd>{{ ticket.id }}</dd>
+        <dt>Abierto por</dt><dd>{{ ticket.creador_usuario }}, área {{ ticket.area }}</dd>
+        <dt>Fecha</dt><dd>{{ ui.fecha(ticket.fecha_creacion) }}</dd>
+        <dt>Prioridad</dt><dd>{{ ui.prioridad(ticket.prioridad) }}</dd>
+        <dt>Técnico</dt><dd>{{ ticket.tecnico_usuario or ('asignado' if ticket.tecnico_sub else 'Sin asignar') }}</dd>
+    </dl>
+</section>
+
+{% if puede_editar_texto or puede_cambiar_estado or puede_asignar %}
+<section class="tarjeta tarjeta--holgada">
+    <h2>Actualizar el ticket</h2>
+    <form class="formulario" action="{{ url_for('ticket_actualizar', ticket_id=ticket.id) }}" method="POST">
+        {{ ui.csrf() }}
+        {% if puede_editar_texto %}
+        <div class="campo">
+            <label for="titulo">Qué está fallando</label>
+            <input id="titulo" name="titulo" maxlength="120" value="{{ ticket.titulo }}">
+        </div>
+        <div class="campo">
+            <label for="descripcion">Detalle</label>
+            <textarea id="descripcion" name="descripcion" maxlength="2000">{{ ticket.descripcion }}</textarea>
+        </div>
+        {% endif %}
+        <div class="fila-campos">
+            {% if puede_cambiar_estado %}
+            <div class="campo">
+                <label for="estado">Estado</label>
+                <select id="estado" name="estado">
+                    {% for e in estados %}<option value="{{ e }}" {{ 'selected' if e == ticket.estado }}>{{ ui.ESTADOS[e] }}</option>{% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            {% if puede_asignar %}
+            <div class="campo">
+                <label for="prioridad">Prioridad</label>
+                <select id="prioridad" name="prioridad">
+                    {% for p in prioridades %}<option value="{{ p }}" {{ 'selected' if p == ticket.prioridad }}>{{ ui.PRIORIDADES[p] }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="campo">
+                <label for="tecnico_sub">Técnico asignado</label>
+                <select id="tecnico_sub" name="tecnico_sub">
+                    <option value="">Sin asignar</option>
+                    {% for t in tecnicos %}<option value="{{ t.sub }}" {{ 'selected' if t.sub == ticket.tecnico_sub }}>{{ t.usuario }}</option>{% endfor %}
+                </select>
+            </div>
+            {% endif %}
+        </div>
+        {% if puede_asignar and not tecnicos %}
+        <p class="rotulo">Aún no hay técnicos disponibles: aparecen después de su primer inicio de sesión.</p>
+        {% endif %}
+        <div class="acciones"><button class="boton" type="submit">Guardar cambios</button></div>
+    </form>
+</section>
+{% endif %}
+
+<section class="tarjeta tarjeta--holgada">
+    <h2>Comentarios</h2>
+    <div class="hilo">
+        {% for c in comentarios %}
+        <div class="comentario">
+            <small>{{ c.autor_usuario or 'usuario' }}, {{ ui.fecha(c.fecha_creacion) }}</small>
+            <p>{{ c.contenido }}</p>
+        </div>
+        {% else %}
+        <div class="vacio">Todavía no hay comentarios.</div>
+        {% endfor %}
+    </div>
+    {% if puede_comentar %}
+    <form class="formulario" action="{{ url_for('ticket_comentar', ticket_id=ticket.id) }}" method="POST">
+        {{ ui.csrf() }}
+        <div class="campo">
+            <label for="contenido">Agregar un comentario</label>
+            <textarea id="contenido" name="contenido" maxlength="2000" required></textarea>
+        </div>
+        <div class="acciones"><button class="boton" type="submit">Comentar</button></div>
+    </form>
+    {% endif %}
+</section>
+
+<p><a class="boton boton--claro" href="{{ url_for('tickets') }}">Volver a los tickets</a></p>
+{% endblock %}

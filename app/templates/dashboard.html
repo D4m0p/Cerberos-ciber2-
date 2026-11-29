@@ -1,194 +1,89 @@
-<!DOCTYPE html>
-<html lang="es">
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block titulo %}Panel{% endblock %}
+{% block contenido %}
+<section class="tarjeta">
+    <div class="encabezado">
+        <h1>Hola, {{ user.name.split()[0] }}</h1>
+        <p>Área {{ user.area }}</p>
+    </div>
 
-<head>
-    <meta charset="UTF-8">
+    {% if estadisticas %}
+    <div class="cifras">
+        <div class="cifra"><strong>{{ estadisticas.tickets_abiertos }}</strong><span>Tickets abiertos</span></div>
+        <div class="cifra"><strong>{{ estadisticas.total_tickets }}</strong><span>Tickets en total</span></div>
+        <div class="cifra"><strong>{{ estadisticas.total_solicitudes_acceso }}</strong><span>Solicitudes de acceso</span></div>
+    </div>
+    <p class="rotulo">
+        {% if 'ROL_EMPLEADO' in roles %}Cifras de sus propios tickets y solicitudes.
+        {% elif 'ROL_JEFE_AREA' in roles %}Cifras de su área.
+        {% elif 'ROL_INVITADO' in roles %}Cifras públicas y agregadas, sin datos internos.
+        {% else %}Cifras de toda la mesa de ayuda.{% endif %}
+    </p>
+    {% endif %}
+</section>
 
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
+<section class="tarjeta">
+    <div class="lista">
+        {% if 'ROL_EMPLEADO' in roles %}
+        <a class="item" href="{{ url_for('tickets') }}">
+            <div class="item__numero">+</div>
+            <div><p class="item__titulo">Reportar una falla</p><p class="item__texto">Abra un ticket y siga su estado hasta que TI lo resuelva.</p></div>
+        </a>
+        <a class="item" href="{{ url_for('accesos') }}">
+            <div class="item__numero">+</div>
+            <div><p class="item__titulo">Pedir un acceso</p><p class="item__texto">Su jefe de área lo aprueba y un técnico lo otorga.</p></div>
+        </a>
+        {% endif %}
+        {% if 'ROL_JEFE_AREA' in roles %}
+        <a class="item" href="{{ url_for('accesos') }}">
+            <div class="item__numero">✓</div>
+            <div><p class="item__titulo">Aprobar accesos de su equipo</p><p class="item__texto">Solo ve las solicitudes de su área y nunca decide sobre las suyas.</p></div>
+        </a>
+        {% endif %}
+        {% if 'ROL_TECNICO' in roles or 'ROL_SUPERVISOR' in roles %}
+        <a class="item" href="{{ url_for('tickets') }}">
+            <div class="item__numero">T</div>
+            <div><p class="item__titulo">Atender tickets</p><p class="item__texto">{% if 'ROL_SUPERVISOR' in roles %}Asigne técnicos y prioridades en su área.{% else %}Los tickets que le asignaron, con su hilo de comentarios.{% endif %}</p></div>
+        </a>
+        {% endif %}
+        {% if 'ROL_TECNICO' in roles %}
+        <a class="item" href="{{ url_for('accesos') }}">
+            <div class="item__numero">A</div>
+            <div><p class="item__titulo">Otorgar accesos aprobados</p><p class="item__texto">Ejecute las solicitudes que el jefe de área ya aprobó.</p></div>
+        </a>
+        {% endif %}
+        {% if nav_auditoria %}
+        <a class="item" href="{{ url_for('auditoria') }}">
+            <div class="item__numero">!</div>
+            <div><p class="item__titulo">Revisar la auditoría</p><p class="item__texto">Cada operación y cada intento denegado, con usuario y fecha.</p></div>
+        </a>
+        {% endif %}
+        {% if 'ROL_ADMIN' in roles %}
+        <a class="item" href="{{ url_for('configuracion') }}">
+            <div class="item__numero">⚙</div>
+            <div><p class="item__titulo">Configuración de seguridad</p><p class="item__texto">Parámetros vigentes del sistema. Solo el administrador la ve.</p></div>
+        </a>
+        {% endif %}
+        {% if user.area == 'TI' %}
+        <a class="item" href="{{ url_for('panel_ti') }}">
+            <div class="item__numero">TI</div>
+            <div><p class="item__titulo">Panel interno de TI</p><p class="item__texto">Solo para el área TI. Las demás áreas reciben un 403.</p></div>
+        </a>
+        {% endif %}
+    </div>
+</section>
 
-    <title>Cerberos | Panel de usuario</title>
-
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='style.css') }}">
-</head>
-
-<body>
-
-    <header class="navbar">
-
-        <strong>CERBEROS</strong>
-
-        <form action="{{ url_for('logout') }}"
-              method="POST">
-
-            <input type="hidden"
-                   name="csrf_token"
-                   value="{{ csrf_token }}">
-
-            <button class="button danger" type="submit">
-                Cerrar sesión
-            </button>
-
-        </form>
-
-    </header>
-
-    <main class="dashboard">
-
-        <!-- Informacion del usuario autenticado -->
-
-        <section class="card">
-
-            <span class="status">
-                Sesión autenticada
-            </span>
-
-            <h1>Bienvenido, {{ user.name }}</h1>
-
-            <p>
-                Tu identidad fue verificada mediante Keycloak.
-            </p>
-
-            <hr>
-
-            <h2>Información de identidad</h2>
-
-            <table>
-
-                <tr>
-                    <th>Usuario</th>
-                    <td>{{ user.username }}</td>
-                </tr>
-
-                <tr>
-                    <th>Correo electrónico</th>
-                    <td>{{ user.email }}</td>
-                </tr>
-
-                <tr>
-                    <th>Área</th>
-                    <td>{{ user.area }}</td>
-                </tr>
-
-                <tr>
-                    <th>Roles</th>
-
-                    <td>
-
-                        {% for role in user.roles %}
-
-                            <span class="role">
-                                {{ role }}
-                            </span>
-
-                        {% else %}
-
-                            Sin roles asignados
-
-                        {% endfor %}
-
-                    </td>
-                </tr>
-
-                <tr>
-                    <th>Proveedor de identidad</th>
-                    <td>Keycloak</td>
-                </tr>
-
-                <tr>
-                    <th>Realm</th>
-                    <td>{{ realm }}</td>
-                </tr>
-
-                <tr>
-                    <th>Protocolo</th>
-                    <td>OpenID Connect</td>
-                </tr>
-
-                <tr>
-                    <th>Flujo de autenticación</th>
-                    <td>Authorization Code + PKCE S256</td>
-                </tr>
-
-            </table>
-
-        </section>
-
-
-        <!-- Estado de las validaciones de seguridad -->
-
-        <section class="card">
-
-            <h2>Estado de seguridad</h2>
-
-            <p>Validaciones realizadas al iniciar sesión:</p>
-
-            <ul class="security-list">
-
-                <li>Firma del ID Token: validada</li>
-
-                <li>Emisor (iss): validado</li>
-
-                <li>Audiencia (aud): validada</li>
-
-                <li>Expiración (exp): validada</li>
-
-                <li>Nonce: validado</li>
-
-                <li>Sesión almacenada en el servidor</li>
-
-            </ul>
-
-            <form action="{{ url_for('check_session') }}"
-                  method="POST">
-
-                <input type="hidden"
-                       name="csrf_token"
-                       value="{{ csrf_token }}">
-
-                <button class="button" type="submit">
-                    Comprobar sesión y access token
-                </button>
-
-            </form>
-
-        </section>
-
-
-        <!-- Mesa de ayuda: API protegida (Fase 5) -->
-        <section class="card">
-            <h2>Mesa de ayuda TI</h2>
-            <p>
-                Los tickets y las solicitudes de acceso se gestionan en la API
-                protegida. Cada operación se autoriza en el servidor con el
-                rol y los scopes de su access token.
-            </p>
-
-            <div class="modules">
-                <div class="module">
-                    <h3>Pruebas de autorización</h3>
-                    <p>Ejecuta las operaciones de la API con su token y
-                       muestra cuáles le permite su rol y cuáles le niega.</p>
-                    <form action="{{ url_for('pruebas_api') }}" method="POST">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <button class="button" type="submit">Probar permisos de la API</button>
-                    </form>
-                </div>
-                <div class="module">
-                    <h3>Panel interno de TI</h3>
-                    <p>Solo para el área TI. Las demás áreas reciben 403.</p>
-                    <a class="button" href="{{ url_for('panel_ti') }}">Ir al panel TI</a>
-                </div>
-            </div>
-        </section>
-
-    </main>
-
-    <footer>
-        Cerberos | Ciberseguridad II | Fases 4 y 5
-    </footer>
-
-</body>
-
-</html>
+<section class="tarjeta tarjeta--holgada">
+    <h2>Probar los permisos de su rol</h2>
+    <p class="texto-gris">
+        Ejecuta contra la API las operaciones principales con su access token y
+        muestra cuáles le permite su rol y cuáles le niega. Cada negación queda
+        registrada en la auditoría.
+    </p>
+    <form action="{{ url_for('pruebas_api') }}" method="POST">
+        {{ ui.csrf() }}
+        <button class="boton" type="submit">Probar permisos de la API</button>
+    </form>
+</section>
+{% endblock %}

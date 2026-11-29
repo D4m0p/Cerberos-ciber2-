@@ -1,0 +1,25 @@
+{#- Macros compartidas por las pantallas de la mesa de ayuda. -#}
+
+{%- set ESTADOS = {
+    "ABIERTO": "Abierto", "EN_PROCESO": "En proceso", "RESUELTO": "Resuelto", "CERRADO": "Cerrado",
+    "PENDIENTE": "Pendiente", "APROBADA": "Aprobada", "RECHAZADA": "Rechazada", "EJECUTADA": "Acceso otorgado",
+    "EXITOSO": "Permitido", "DENEGADO": "Denegado"
+} -%}
+
+{%- set PRIORIDADES = {"BAJA": "Baja", "MEDIA": "Media", "ALTA": "Alta", "CRITICA": "Crítica"} -%}
+
+{% macro estado(valor) -%}
+<span class="estado estado--{{ (valor or '') | lower }}">{{ ESTADOS.get(valor, valor) }}</span>
+{%- endmacro %}
+
+{% macro prioridad(valor) -%}
+<span class="etiqueta prioridad--{{ (valor or '') | lower }}">Prioridad {{ PRIORIDADES.get(valor, valor) | lower }}</span>
+{%- endmacro %}
+
+{% macro fecha(valor) -%}
+{{ (valor or '')[:16] }}
+{%- endmacro %}
+
+{% macro csrf() -%}
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+{%- endmacro %}

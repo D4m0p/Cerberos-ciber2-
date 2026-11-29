@@ -1,84 +1,33 @@
-<!DOCTYPE html>
-<html lang="es">
+{% extends "base.html" %}
+{% block titulo %}Mesa de ayuda TI{% endblock %}
+{% block solo %}
+<section class="tarjeta tarjeta--holgada">
+    <div class="inicio__cabecera">
+        <span class="disponible">Servicio en línea</span>
+        <span class="reloj" data-reloj></span>
+    </div>
+    <p class="credencial__frase inicio__frase">
+        La mesa de ayuda de TI de la empresa. Reporte fallas, pida los accesos
+        que necesita para trabajar y siga cada solicitud hasta que se resuelva.
+    </p>
 
-<head>
-    <meta charset="UTF-8">
+    <a class="boton boton--acento" href="{{ url_for('login') }}">Iniciar sesión con su cuenta del dominio</a>
 
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
+    <h3 class="rotulo">Qué puede hacer aquí</h3>
+    <div class="etiquetas">
+        <span class="etiqueta">Reportar una falla</span>
+        <span class="etiqueta">Pedir un acceso</span>
+        <span class="etiqueta">Aprobar accesos de su equipo</span>
+        <span class="etiqueta">Atender tickets</span>
+        <span class="etiqueta">Revisar la auditoría</span>
+    </div>
 
-    <title>Cerberos | Inicio</title>
-
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='style.css') }}">
-</head>
-
-<body>
-
-    <main class="container">
-
-        <section class="card">
-
-            <div class="brand">
-                CERBEROS
-            </div>
-
-            <p class="subtitle">
-                Mesa de ayuda TI y control de accesos
-            </p>
-
-            <hr>
-
-            <h1>Bienvenido a Cerberos</h1>
-
-            <p>
-                Plataforma de gestion de solicitudes
-                de soporte tecnico y acceso a sistemas.
-            </p>
-
-            <p>
-                Utiliza tu cuenta institucional
-                para ingresar de forma segura.
-            </p>
-
-            {% if user %}
-
-                <a class="button"
-                   href="{{ url_for('dashboard') }}">
-
-                    Ir al panel
-
-                </a>
-
-            {% else %}
-
-                <a class="button"
-                   href="{{ url_for('login') }}">
-
-                    Iniciar sesion
-
-                </a>
-
-            {% endif %}
-
-            <div class="security">
-
-                <p>Conexion segura mediante HTTPS</p>
-
-                <p>OpenID Connect + PKCE S256</p>
-
-            </div>
-
-        </section>
-
-    </main>
-
-    <footer>
-
-        Cerberos | Proyecto de Ciberseguridad II
-
-    </footer>
-
-</body>
-
-</html>
+    <h3 class="rotulo">Cómo se protege su cuenta</h3>
+    <ul class="filas">
+        <li><span>Cuenta</span><span>La misma del dominio cerberos.lab</span><span>Samba</span></li>
+        <li><span>Ingreso</span><span>En Keycloak; esta página nunca ve su contraseña</span><span>OIDC</span></li>
+        <li><span>Segundo factor</span><span>Código del celular para administración, auditoría y jefaturas</span><span>TOTP</span></li>
+        <li><span>Permisos</span><span>Cada operación se autoriza en el servidor según su rol</span><span>RBAC</span></li>
+    </ul>
+</section>
+{% endblock %}

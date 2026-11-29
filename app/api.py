@@ -2,11 +2,32 @@ from flask import Blueprint, request, jsonify, g
 
 from database import get_db
 from authorization import require_token
+from config import (
+    KEYCLOAK_ISSUER,
+    KEYCLOAK_CLIENT_ID,
+    CERBEROS_API_AUDIENCE,
+    JWT_ALGORITHMS,
+)
 
 api = Blueprint("api", __name__, url_prefix="/api")
 
 ESTADOS_TICKET = {"ABIERTO", "EN_PROCESO", "RESUELTO", "CERRADO"}
 PRIORIDADES = {"BAJA", "MEDIA", "ALTA", "CRITICA"}
+
+# Consultas base: agregan el nombre de usuario junto a cada sub.
+# Son texto fijo; los valores siempre van como parámetros.
+SQL_TICKETS = """
+    SELECT t.*, u.usuario AS tecnico_usuario
+    FROM tickets t
+    LEFT JOIN usuarios u ON u.sub = t.tecnico_sub
+"""
+
+SQL_SOLICITUDES = """
+    SELECT s.*, ua.usuario AS aprobador_usuario, ue.usuario AS ejecutor_usuario
+    FROM solicitudes_acceso s
+    LEFT JOIN usuarios ua ON ua.sub = s.aprobador_sub
+    LEFT JOIN usuarios ue ON ue.sub = s.ejecutor_sub
+"""
 
 
 def tiene_rol(*roles):
@@ -18,7 +39,10 @@ def tiene_scope(scope):
 
 
 def respuesta_prohibida():
-    return jsonify({"error": "forbidden"}), 403
+    return jsonify({
+        "error": "forbidden",
+        "message": "Su rol no permite esta operación."
+    }), 403
 
 
 def registrar_auditoria(accion, recurso, recurso_id=None,
@@ -122,7 +146,13 @@ def ticket_visible(ticket):
     if tiene_rol("ROL_ADMIN", "ROL_AUDITOR"):
         return True
 
-    if tiene_rol("ROL_SUPERVISOR", "ROL_JEFE_AREA"):
+    # El supervisor de TI reparte todos los tickets de la mesa de ayuda
+    # (el área de un ticket es la de quien lo abre, no la de TI).
+    if tiene_rol("ROL_SUPERVISOR"):
+        return True
+
+    # El jefe de área ve los tickets de su propia área
+    if tiene_rol("ROL_JEFE_AREA"):
         if ticket["area"] == g.area:
             return True
 
@@ -226,8 +256,9 @@ def listar_tickets():
 
     db = get_db()
     try:
-        tickets = db.execute("""
-            SELECT * FROM tickets ORDER BY fecha_creacion DESC
+        tickets = db.execute(f"""
+            {SQL_TICKETS}
+            ORDER BY t.fecha_creacion DESC
         """).fetchall()
     finally:
         db.close()
@@ -254,7 +285,7 @@ def consultar_ticket(ticket_id):
     db = get_db()
     try:
         ticket = db.execute(
-            "SELECT * FROM tickets WHERE id = ?",
+            f"{SQL_TICKETS} WHERE t.id = ?",
             (ticket_id,)
         ).fetchone()
     finally:
@@ -304,10 +335,7 @@ def actualizar_ticket(ticket_id):
             tiene_rol("ROL_TECNICO")
             and ticket["tecnico_sub"] == sub
         )
-        supervisor = (
-            tiene_rol("ROL_SUPERVISOR")
-            and ticket["area"] == g.area
-        )
+        supervisor = tiene_rol("ROL_SUPERVISOR")
 
         if not (creador or tecnico or supervisor):
             return respuesta_prohibida()
@@ -350,7 +378,10 @@ def actualizar_ticket(ticket_id):
                 permitidos["tecnico_sub"] = valor
 
         if not permitidos:
-            return jsonify({"error": "no_permitted_changes"}), 403
+            return jsonify({
+                "error": "no_permitted_changes",
+                "message": "Su rol no puede cambiar esos datos del ticket."
+            }), 403
 
         asignaciones = ", ".join(
             f"{campo} = ?" for campo in permitidos
@@ -445,9 +476,9 @@ def listar_solicitudes_acceso():
 
     db = get_db()
     try:
-        solicitudes = db.execute("""
-            SELECT * FROM solicitudes_acceso
-            ORDER BY fecha_creacion DESC
+        solicitudes = db.execute(f"""
+            {SQL_SOLICITUDES}
+            ORDER BY s.fecha_creacion DESC
         """).fetchall()
     finally:
         db.close()
@@ -616,9 +647,11 @@ def listar_comentarios(ticket_id):
             return respuesta_prohibida()
 
         comentarios = db.execute("""
-            SELECT * FROM comentarios
-            WHERE ticket_id = ?
-            ORDER BY fecha_creacion ASC
+            SELECT c.*, u.usuario AS autor_usuario
+            FROM comentarios c
+            LEFT JOIN usuarios u ON u.sub = c.autor_sub
+            WHERE c.ticket_id = ?
+            ORDER BY c.fecha_creacion ASC
         """, (ticket_id,)).fetchall()
     finally:
         db.close()
@@ -657,10 +690,7 @@ def crear_comentario(ticket_id):
                 "ROL_TECNICO" in roles
                 and ticket["tecnico_sub"] == sub
             )
-            or (
-                "ROL_SUPERVISOR" in roles
-                and ticket["area"] == g.area
-            )
+            or "ROL_SUPERVISOR" in roles
         )
 
         if not permitido:
@@ -705,11 +735,17 @@ def consultar_auditoria():
 
     db = get_db()
     try:
-        registros = db.execute("""
-            SELECT * FROM auditoria
-            ORDER BY fecha DESC
+        resultado = request.args.get("resultado", "").upper()
+        filtro = "WHERE a.resultado = ?" if resultado in ("EXITOSO", "DENEGADO") else ""
+        parametros = (resultado,) if filtro else ()
+        registros = db.execute(f"""
+            SELECT a.*, u.usuario AS usuario
+            FROM auditoria a
+            LEFT JOIN usuarios u ON u.sub = a.usuario_sub
+            {filtro}
+            ORDER BY a.id DESC
             LIMIT 200
-        """).fetchall()
+        """, parametros).fetchall()
     finally:
         db.close()
 
@@ -791,6 +827,126 @@ def consultar_estadisticas():
         "total_solicitudes_acceso": total_accesos,
         "tickets_abiertos": tickets_abiertos
     }), 200
+
+
+# --------------------------------------------------
+# DETALLE DE UNA SOLICITUD DE ACCESO
+# --------------------------------------------------
+
+@api.route("/accesos/<int:solicitud_id>", methods=["GET"])
+@require_token
+def consultar_solicitud_acceso(solicitud_id):
+    if tiene_rol("ROL_EMPLEADO"):
+        if not tiene_scope("accesos:leer_propios"):
+            return jsonify({"error": "insufficient_scope"}), 403
+    elif tiene_rol(
+        "ROL_ADMIN", "ROL_AUDITOR", "ROL_TECNICO",
+        "ROL_SUPERVISOR", "ROL_JEFE_AREA"
+    ):
+        if not tiene_scope("accesos:leer"):
+            return jsonify({"error": "insufficient_scope"}), 403
+    else:
+        return respuesta_prohibida()
+
+    db = get_db()
+    try:
+        solicitud = db.execute(
+            f"{SQL_SOLICITUDES} WHERE s.id = ?",
+            (solicitud_id,)
+        ).fetchone()
+    finally:
+        db.close()
+
+    if not solicitud:
+        return jsonify({"error": "not_found"}), 404
+
+    # Ajena: 403 sin revelar el contenido (CP-06)
+    if not solicitud_visible(solicitud):
+        return respuesta_prohibida()
+
+    return jsonify(dict(solicitud)), 200
+
+
+# --------------------------------------------------
+# TÉCNICOS DISPONIBLES PARA ASIGNAR
+# --------------------------------------------------
+
+@api.route("/tecnicos", methods=["GET"])
+@require_token
+def listar_tecnicos():
+    # Solo quien asigna tickets necesita la lista
+    if not tiene_rol("ROL_SUPERVISOR"):
+        return respuesta_prohibida()
+
+    if not tiene_scope("tickets:actualizar"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    db = get_db()
+    try:
+        filas = db.execute("""
+            SELECT sub, usuario, area FROM usuarios
+            ORDER BY usuario
+        """).fetchall()
+    finally:
+        db.close()
+
+    tecnicos = [
+        {"sub": f["sub"], "usuario": f["usuario"], "area": f["area"]}
+        for f in filas if es_tecnico(f["sub"])
+    ]
+
+    return jsonify(tecnicos), 200
+
+
+# --------------------------------------------------
+# CONFIGURACIÓN DEL SISTEMA (solo ROL_ADMIN) – CP-08
+# --------------------------------------------------
+
+@api.route("/config", methods=["GET"])
+@require_token
+def consultar_config():
+    if not tiene_rol("ROL_ADMIN"):
+        return respuesta_prohibida()
+
+    if not tiene_scope("config:admin"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    registrar_auditoria("CONSULTAR", "CONFIGURACION")
+
+    # Parámetros de seguridad vigentes. Ningún secreto sale de aquí.
+    return jsonify({
+        "emisor": KEYCLOAK_ISSUER,
+        "cliente": KEYCLOAK_CLIENT_ID,
+        "audiencia_api": CERBEROS_API_AUDIENCE,
+        "algoritmos_jwt": JWT_ALGORITHMS,
+        "estados_ticket": sorted(ESTADOS_TICKET),
+        "prioridades": sorted(PRIORIDADES),
+        "roles_con_totp_obligatorio": [
+            "ROL_ADMIN", "ROL_AUDITOR", "ROL_JEFE_AREA"
+        ],
+        "separacion_de_funciones": [
+            "Quien pide un acceso no lo aprueba",
+            "El jefe de área solo aprueba solicitudes de su área",
+            "Quien aprueba no ejecuta",
+            "El auditor solo lee"
+        ]
+    }), 200
+
+
+# --------------------------------------------------
+# BORRADO: NADIE BORRA (trazabilidad) – CP-05
+# --------------------------------------------------
+
+@api.route("/tickets/<int:ticket_id>", methods=["DELETE"])
+@api.route("/accesos/<int:ticket_id>", methods=["DELETE"])
+@require_token
+def borrar_no_permitido(ticket_id):
+    # La matriz no da permiso de borrado a ningún rol: los registros se
+    # cierran, no se eliminan. El intento queda en la auditoría.
+    return jsonify({
+        "error": "forbidden",
+        "message": "Los registros no se borran: se cierran o se rechazan."
+    }), 403
 
 
 def registrar_rutas(app):

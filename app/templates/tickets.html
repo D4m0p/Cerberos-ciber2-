@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block titulo %}Tickets{% endblock %}
+{% block contenido %}
+{% if puede_crear %}
+<section class="tarjeta tarjeta--holgada">
+    <h2>Reportar una falla</h2>
+    <form class="formulario" action="{{ url_for('ticket_nuevo') }}" method="POST">
+        {{ ui.csrf() }}
+        <div class="campo">
+            <label for="titulo">Qué está fallando</label>
+            <input id="titulo" name="titulo" maxlength="120" required placeholder="Por ejemplo: la impresora del piso 2 no imprime">
+        </div>
+        <div class="campo">
+            <label for="descripcion">Detalle</label>
+            <textarea id="descripcion" name="descripcion" maxlength="2000" required placeholder="Desde cuándo pasa, qué mensaje aparece y a quién afecta"></textarea>
+        </div>
+        <div class="acciones"><button class="boton boton--acento" type="submit">Abrir ticket</button></div>
+    </form>
+</section>
+{% endif %}
+
+<section class="tarjeta">
+    <div class="encabezado">
+        <h1>Tickets</h1>
+        <p>
+            {% if 'ROL_EMPLEADO' in roles %}Los que usted abrió
+            {% elif 'ROL_TECNICO' in roles %}Los que le asignaron
+            {% elif 'ROL_SUPERVISOR' in roles %}Todos, para asignarlos y priorizarlos
+            {% elif 'ROL_JEFE_AREA' in roles %}Los de su área
+            {% else %}Todos, en solo lectura{% endif %}
+        </p>
+    </div>
+    <div class="lista">
+        {% for t in tickets %}
+        <a class="item" href="{{ url_for('ticket_detalle', ticket_id=t.id) }}">
+            <div class="item__numero">{{ t.id }}</div>
+            <div>
+                <p class="item__titulo">{{ t.titulo }}</p>
+                <p class="item__texto">{{ t.descripcion }}</p>
+                <div class="item__meta">
+                    <span class="etiqueta">{{ t.creador_usuario }}</span>
+                    <span class="etiqueta">Área {{ t.area }}</span>
+                    {{ ui.prioridad(t.prioridad) }}
+                    {% if t.tecnico_usuario %}<span class="etiqueta">Atiende {{ t.tecnico_usuario }}</span>{% endif %}
+                </div>
+            </div>
+            <div class="item__lado">
+                {{ ui.estado(t.estado) }}
+                <small class="texto-gris">{{ ui.fecha(t.fecha_creacion) }}</small>
+            </div>
+        </a>
+        {% else %}
+        <div class="vacio">
+            {% if puede_crear %}No ha abierto tickets. Use el formulario de arriba para reportar una falla.
+            {% elif 'ROL_TECNICO' in roles %}No tiene tickets asignados. El supervisor de cada área los asigna.
+            {% else %}No hay tickets que pueda ver.{% endif %}
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}

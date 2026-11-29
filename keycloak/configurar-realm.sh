@@ -72,11 +72,20 @@ declare -A SCOPES=(
   ["accesos:aprobar"]="ROL_JEFE_AREA"
   ["accesos:escribir"]="ROL_TECNICO"
   ["auditoria:leer"]="ROL_ADMIN ROL_AUDITOR"
+  ["config:admin"]="ROL_ADMIN"
   ["estadisticas:leer"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
 )
 for s in $(printf '%s\n' "${!SCOPES[@]}" | sort); do
   sid=$(kc get client-scopes -r "$REALM" --fields id,name --format csv --noquotes | awk -F, -v n="$s" '$2==n{print $1}')
-  [ -n "$sid" ] || { echo "FALTA el client scope $s"; exit 1; }
+  if [ -z "$sid" ]; then
+    # Scope nuevo: se crea y se ofrece al cliente como scope opcional
+    kc create client-scopes -r "$REALM" -s name="$s" -s protocol=openid-connect \
+      -s 'attributes."include.in.token.scope"=true' \
+      -s 'attributes."display.on.consent.screen"=false' >/dev/null
+    sid=$(kc get client-scopes -r "$REALM" --fields id,name --format csv --noquotes | awk -F, -v n="$s" '$2==n{print $1}')
+    kc update "clients/$CID/optional-client-scopes/$sid" -r "$REALM" >/dev/null
+    echo "creado el client scope $s"
+  fi
   sobran=$(kc get "client-scopes/$sid/scope-mappings/realm" -r "$REALM" --fields name --format csv --noquotes | \
     while read -r r; do [[ " ${SCOPES[$s]} " == *" $r "* ]] || echo "$r"; done)
   [ -z "$sobran" ] || echo "AVISO: $s tiene roles que no están en la matriz: $sobran (revisar a mano)"

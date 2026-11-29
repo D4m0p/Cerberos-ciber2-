@@ -1,0 +1,147 @@
+{#- Plantilla base de Cerberos: tarjetas apiladas en dos columnas. -#}
+{%- set ROLES_TEXTO = {
+    "ROL_ADMIN": "Administra la mesa de ayuda y revisa la auditoría.",
+    "ROL_TECNICO": "Atiende los tickets que le asignan y otorga los accesos aprobados.",
+    "ROL_SUPERVISOR": "Reparte los tickets entre los técnicos y decide las prioridades.",
+    "ROL_JEFE_AREA": "Aprueba o rechaza los accesos que pide su equipo.",
+    "ROL_AUDITOR": "Revisa lo que pasa en el sistema sin modificar nada.",
+    "ROL_EMPLEADO": "Reporta fallas y pide los accesos que necesita para trabajar.",
+    "ROL_INVITADO": "Consulta las cifras públicas de la mesa de ayuda."
+} -%}
+{%- set NOMBRES_ROL = {
+    "ROL_ADMIN": "Administrador", "ROL_TECNICO": "Técnico", "ROL_SUPERVISOR": "Supervisor",
+    "ROL_JEFE_AREA": "Jefe de área", "ROL_AUDITOR": "Auditor", "ROL_EMPLEADO": "Empleado",
+    "ROL_INVITADO": "Invitado"
+} -%}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block titulo %}Cerberos{% endblock %} | Cerberos</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+
+{%- macro marca() -%}
+<a class="marca" href="{{ url_for('dashboard') if user else url_for('index') }}">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="9" cy="12" r="5" fill="#161616"/>
+        <circle cx="23" cy="12" r="5" fill="#161616"/>
+        <circle cx="16" cy="9" r="6" fill="#e94bc9"/>
+        <path d="M6 22c3 5 17 5 20 0" fill="none" stroke="#161616" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <span class="{{ 'solo-lector' if user }}">Cerberos</span>
+</a>
+{%- endmacro -%}
+
+{%- macro franja() -%}
+<div class="tarjeta franja" aria-label="Tecnologías del sistema">
+    <div class="franja__pista">
+        {%- for _ in range(2) %}
+        <span>Samba AD</span><span>Keycloak</span><span>OpenID Connect</span>
+        <span>PKCE S256</span><span>TOTP</span><span>LDAPS</span><span>Flask</span>
+        {%- endfor %}
+    </div>
+</div>
+{%- endmacro -%}
+
+{% if user %}
+{%- set activo = activo | default('') -%}
+<div class="escena">
+
+    <!-- Columna izquierda: navegacion y credencial -->
+    <aside class="pila pila--fija">
+        <nav class="tarjeta nav" aria-label="Secciones">
+            {{ marca() }}
+            <div class="nav__enlaces">
+                <a class="pildora {{ 'pildora--activa' if activo == 'panel' }}" href="{{ url_for('dashboard') }}">Panel</a>
+                {% if nav_mesa %}
+                <a class="pildora {{ 'pildora--activa' if activo == 'tickets' }}" href="{{ url_for('tickets') }}">Tickets</a>
+                <a class="pildora {{ 'pildora--activa' if activo == 'accesos' }}" href="{{ url_for('accesos') }}">Accesos</a>
+                {% endif %}
+                {% if nav_auditoria %}
+                <a class="pildora {{ 'pildora--activa' if activo == 'auditoria' }}" href="{{ url_for('auditoria') }}">Auditoría</a>
+                {% endif %}
+            </div>
+        </nav>
+
+        <section class="tarjeta credencial" aria-label="Su sesión">
+            <div class="credencial__cabecera">
+                <div class="avatar" aria-hidden="true">
+                    {{- (user.name or user.username).split()[:2] | map('first') | join | upper -}}
+                </div>
+                <div class="credencial__usuario">
+                    <strong>{{ user.username }}</strong>
+                    área {{ user.area }}
+                </div>
+                <div class="reloj" data-reloj></div>
+            </div>
+
+            <p class="credencial__frase">
+                {{ user.name }}.
+                {% for r in user.roles if r in ROLES_TEXTO %}{{ ROLES_TEXTO[r] }} {% endfor %}
+            </p>
+
+            <h3 class="rotulo">Roles</h3>
+            <div class="etiquetas">
+                {% for r in user.roles %}
+                <span class="etiqueta etiqueta--acento">{{ NOMBRES_ROL.get(r, r) }}</span>
+                {% else %}
+                <span class="etiqueta">Sin roles</span>
+                {% endfor %}
+            </div>
+
+            <h3 class="rotulo">Seguridad de la sesión</h3>
+            <ul class="filas">
+                <li><span>Ingreso</span><span>Keycloak con PKCE S256</span><span>OIDC</span></li>
+                <li><span>ID token</span><span>Firma, emisor, audiencia y nonce</span><span>validado</span></li>
+                <li><span>Directorio</span><span>cerberos.lab por LDAPS</span><span>Samba</span></li>
+                <li><span>Sesión</span><span>Se cierra en <span data-sesion-hasta="{{ session_until | int }}">30 min</span></span><span>servidor</span></li>
+            </ul>
+        </section>
+
+        {{ franja() }}
+    </aside>
+
+    <!-- Columna derecha: contenido de cada pantalla -->
+    <main class="pila">
+        {% with mensajes = get_flashed_messages(with_categories=true) %}
+            {% for categoria, mensaje in mensajes %}
+            <div class="aviso {{ 'aviso--error' if categoria == 'error' }}" role="status">{{ mensaje }}</div>
+            {% endfor %}
+        {% endwith %}
+
+        {% block contenido %}{% endblock %}
+
+        <footer class="tarjeta tarjeta--holgada pie">
+            <span class="disponible">Sesión verificada por Keycloak en el realm {{ realm }}</span>
+            <div class="pie__base">
+                <form class="en-linea" action="{{ url_for('logout') }}" method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button class="boton boton--chico" type="submit">Cerrar sesión</button>
+                </form>
+                <span>Ciberseguridad II, 2026</span>
+            </div>
+        </footer>
+    </main>
+</div>
+
+{% else %}
+<div class="escena escena--sola">
+    <div class="pila">
+        <nav class="tarjeta nav" aria-label="Inicio">
+            {{ marca() }}
+            <div class="nav__enlaces">
+                <a class="pildora pildora--activa pildora--sin-icono" href="{{ url_for('login') }}">Iniciar sesión</a>
+            </div>
+        </nav>
+        {% block solo %}{% endblock %}
+        {{ franja() }}
+    </div>
+</div>
+{% endif %}
+
+</body>
+</html>
