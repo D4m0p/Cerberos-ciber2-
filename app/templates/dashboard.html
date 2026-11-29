@@ -44,7 +44,7 @@
         {% if 'ROL_TECNICO' in roles or 'ROL_SUPERVISOR' in roles %}
         <a class="item" href="{{ url_for('tickets') }}">
             <div class="item__numero">T</div>
-            <div><p class="item__titulo">Atender tickets</p><p class="item__texto">{% if 'ROL_SUPERVISOR' in roles %}Asigne técnicos y prioridades en su área.{% else %}Los tickets que le asignaron, con su hilo de comentarios.{% endif %}</p></div>
+            <div><p class="item__titulo">Atender tickets</p><p class="item__texto">{% if 'ROL_SUPERVISOR' in roles %}Asigne cada ticket a un técnico y defina su prioridad.{% else %}Los tickets que le asignaron, con su hilo de comentarios.{% endif %}</p></div>
         </a>
         {% endif %}
         {% if 'ROL_TECNICO' in roles %}
