@@ -19,6 +19,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block titulo %}Cerberos{% endblock %} | Cerberos</title>
+    <script src="{{ url_for('static', filename='tema.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
@@ -27,10 +28,10 @@
 {%- macro marca() -%}
 <a class="marca" href="{{ url_for('dashboard') if user else url_for('index') }}">
     <svg viewBox="0 0 32 32" aria-hidden="true">
-        <circle cx="9" cy="12" r="5" fill="#161616"/>
-        <circle cx="23" cy="12" r="5" fill="#161616"/>
-        <circle cx="16" cy="9" r="6" fill="#e94bc9"/>
-        <path d="M6 22c3 5 17 5 20 0" fill="none" stroke="#161616" stroke-width="3" stroke-linecap="round"/>
+        <circle class="logo-tinta" cx="9" cy="12" r="5"/>
+        <circle class="logo-tinta" cx="23" cy="12" r="5"/>
+        <circle class="logo-acento" cx="16" cy="9" r="6"/>
+        <path class="logo-trazo" d="M6 22c3 5 17 5 20 0" fill="none" stroke-width="3" stroke-linecap="round"/>
     </svg>
     <span class="{{ 'solo-lector' if user }}">Cerberos</span>
 </a>
@@ -118,10 +119,13 @@
         <footer class="tarjeta tarjeta--holgada pie">
             <span class="disponible">Sesión verificada por Keycloak en el realm {{ realm }}</span>
             <div class="pie__base">
-                <form class="en-linea" action="{{ url_for('logout') }}" method="POST">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <button class="boton boton--chico" type="submit">Cerrar sesión</button>
-                </form>
+                <div class="acciones">
+                    <form class="en-linea" action="{{ url_for('logout') }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button class="boton boton--chico" type="submit">Cerrar sesión</button>
+                    </form>
+                    <button class="boton boton--claro boton--chico tema" type="button" data-cambiar-tema>Tema oscuro</button>
+                </div>
                 <span>Ciberseguridad II, 2026</span>
             </div>
         </footer>
@@ -134,6 +138,7 @@
         <nav class="tarjeta nav" aria-label="Inicio">
             {{ marca() }}
             <div class="nav__enlaces">
+                <button class="pildora pildora--sin-icono tema" type="button" data-cambiar-tema>Tema oscuro</button>
                 <a class="pildora pildora--activa pildora--sin-icono" href="{{ url_for('login') }}">Iniciar sesión</a>
             </div>
         </nav>
