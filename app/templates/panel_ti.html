@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cerberos | Panel TI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header class="navbar">
+        <strong>CERBEROS</strong>
+        <form action="{{ url_for('logout') }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="button danger" type="submit">Cerrar sesión</button>
+        </form>
+    </header>
+    <main class="dashboard">
+        <section class="card">
+            <span class="status">Área TI</span>
+            <h1>Panel interno – Mesa de ayuda TI</h1>
+            <p>
+                Acceso autorizado para <strong>{{ user.name }}</strong>
+                (<code>{{ user.username }}</code>) del área
+                <strong>{{ user.area }}</strong>.
+            </p>
+            <p>
+                Desde aquí el personal de TI atiende los tickets asignados y
+                ejecuta las solicitudes de acceso ya aprobadas por el jefe de
+                área. Las operaciones se autorizan en la API según el rol.
+            </p>
+            <form action="{{ url_for('pruebas_api') }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="button" type="submit">Probar permisos de la API</button>
+            </form>
+        </section>
+        <p><a class="button" href="{{ url_for('dashboard') }}">Volver al panel</a></p>
+    </main>
+    <footer>Cerberos | Ciberseguridad II | Fases 4 y 5</footer>
+</body>
+</html>

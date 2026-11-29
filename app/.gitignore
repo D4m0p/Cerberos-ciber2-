@@ -1,0 +1,24 @@
+# Entorno virtual de Python
+.venv/
+
+# Variables de entorno y secretos
+.env
+
+# Sesiones de los usuarios
+.session_cache/
+flask_session/
+
+# Archivos temporales de Python
+__pycache__/
+*.pyc
+
+# Certificados y claves privadas
+certs/
+*.key
+*.pem
+*.crt
+
+# Bases de datos locales
+*.db
+*.sqlite
+*.sqlite3

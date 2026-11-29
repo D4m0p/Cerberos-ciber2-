@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Cerberos | Panel de usuario</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+    <header class="navbar">
+
+        <strong>CERBEROS</strong>
+
+        <form action="{{ url_for('logout') }}"
+              method="POST">
+
+            <input type="hidden"
+                   name="csrf_token"
+                   value="{{ csrf_token }}">
+
+            <button class="button danger" type="submit">
+                Cerrar sesión
+            </button>
+
+        </form>
+
+    </header>
+
+    <main class="dashboard">
+
+        <!-- Informacion del usuario autenticado -->
+
+        <section class="card">
+
+            <span class="status">
+                Sesión autenticada
+            </span>
+
+            <h1>Bienvenido, {{ user.name }}</h1>
+
+            <p>
+                Tu identidad fue verificada mediante Keycloak.
+            </p>
+
+            <hr>
+
+            <h2>Información de identidad</h2>
+
+            <table>
+
+                <tr>
+                    <th>Usuario</th>
+                    <td>{{ user.username }}</td>
+                </tr>
+
+                <tr>
+                    <th>Correo electrónico</th>
+                    <td>{{ user.email }}</td>
+                </tr>
+
+                <tr>
+                    <th>Área</th>
+                    <td>{{ user.area }}</td>
+                </tr>
+
+                <tr>
+                    <th>Roles</th>
+
+                    <td>
+
+                        {% for role in user.roles %}
+
+                            <span class="role">
+                                {{ role }}
+                            </span>
+
+                        {% else %}
+
+                            Sin roles asignados
+
+                        {% endfor %}
+
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Proveedor de identidad</th>
+                    <td>Keycloak</td>
+                </tr>
+
+                <tr>
+                    <th>Realm</th>
+                    <td>{{ realm }}</td>
+                </tr>
+
+                <tr>
+                    <th>Protocolo</th>
+                    <td>OpenID Connect</td>
+                </tr>
+
+                <tr>
+                    <th>Flujo de autenticación</th>
+                    <td>Authorization Code + PKCE S256</td>
+                </tr>
+
+            </table>
+
+        </section>
+
+
+        <!-- Estado de las validaciones de seguridad -->
+
+        <section class="card">
+
+            <h2>Estado de seguridad</h2>
+
+            <p>Validaciones realizadas al iniciar sesión:</p>
+
+            <ul class="security-list">
+
+                <li>Firma del ID Token: validada</li>
+
+                <li>Emisor (iss): validado</li>
+
+                <li>Audiencia (aud): validada</li>
+
+                <li>Expiración (exp): validada</li>
+
+                <li>Nonce: validado</li>
+
+                <li>Sesión almacenada en el servidor</li>
+
+            </ul>
+
+            <form action="{{ url_for('check_session') }}"
+                  method="POST">
+
+                <input type="hidden"
+                       name="csrf_token"
+                       value="{{ csrf_token }}">
+
+                <button class="button" type="submit">
+                    Comprobar sesión y access token
+                </button>
+
+            </form>
+
+        </section>
+
+
+        <!-- Mesa de ayuda: API protegida (Fase 5) -->
+        <section class="card">
+            <h2>Mesa de ayuda TI</h2>
+            <p>
+                Los tickets y las solicitudes de acceso se gestionan en la API
+                protegida. Cada operación se autoriza en el servidor con el
+                rol y los scopes de su access token.
+            </p>
+
+            <div class="modules">
+                <div class="module">
+                    <h3>Pruebas de autorización</h3>
+                    <p>Ejecuta las operaciones de la API con su token y
+                       muestra cuáles le permite su rol y cuáles le niega.</p>
+                    <form action="{{ url_for('pruebas_api') }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button class="button" type="submit">Probar permisos de la API</button>
+                    </form>
+                </div>
+                <div class="module">
+                    <h3>Panel interno de TI</h3>
+                    <p>Solo para el área TI. Las demás áreas reciben 403.</p>
+                    <a class="button" href="{{ url_for('panel_ti') }}">Ir al panel TI</a>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <footer>
+        Cerberos | Ciberseguridad II | Fases 4 y 5
+    </footer>
+
+</body>
+
+</html>

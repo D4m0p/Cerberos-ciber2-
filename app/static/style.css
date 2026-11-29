@@ -1,0 +1,313 @@
+/* ==========================================
+   1. CONFIGURACION GENERAL
+   ========================================== */
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: Arial, sans-serif;
+}
+
+
+/* ==========================================
+   2. CONTENEDORES Y TARJETAS
+   ========================================== */
+
+.container {
+    min-height: 90vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.card {
+    background: #1e293b;
+    border: 1px solid #334155;
+    padding: 32px;
+    border-radius: 12px;
+    width: 100%;
+    margin-bottom: 22px;
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.2);
+}
+
+.container .card {
+    max-width: 490px;
+    text-align: center;
+}
+
+
+/* ==========================================
+   3. IDENTIDAD VISUAL DE CERBEROS
+   ========================================== */
+
+.brand {
+    color: #60a5fa;
+    font-size: 32px;
+    font-weight: bold;
+    letter-spacing: 5px;
+}
+
+.subtitle {
+    font-size: 14px;
+    color: #94a3b8;
+}
+
+h1, h2, h3 {
+    color: #f8fafc;
+}
+
+p {
+    line-height: 1.7;
+}
+
+hr {
+    border: 0;
+    border-top: 1px solid #475569;
+    margin: 24px 0;
+}
+
+
+/* ==========================================
+   4. BOTONES
+   ========================================== */
+
+.button {
+    display: inline-block;
+    background: #2563eb;
+    color: white;
+    border: none;
+    border-radius: 7px;
+    padding: 13px 22px;
+    text-decoration: none;
+    font-size: 15px;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.button:hover {
+    background: #1d4ed8;
+}
+
+.button:focus-visible {
+    outline: 3px solid #93c5fd;
+    outline-offset: 4px;
+}
+
+.danger {
+    background: #b91c1c;
+}
+
+.danger:hover {
+    background: #991b1b;
+}
+
+
+/* ==========================================
+   5. INFORMACION DE SEGURIDAD
+   ========================================== */
+
+.security {
+    font-size: 12px;
+    color: #94a3b8;
+    margin-top: 28px;
+    line-height: 1.8;
+}
+
+.status {
+    color: #86efac;
+    background: #14532d;
+    padding: 8px 12px;
+    border-radius: 6px;
+    display: inline-block;
+    font-size: 13px;
+}
+
+.security-list {
+    list-style: none;
+    padding: 0;
+    margin-bottom: 24px;
+}
+
+.security-list li {
+    padding: 10px;
+    border-bottom: 1px solid #334155;
+}
+
+.security-list li::before {
+    content: "\2713";
+    color: #86efac;
+    margin-right: 10px;
+    font-weight: bold;
+}
+
+
+/* ==========================================
+   6. BARRA DE NAVEGACION
+   ========================================== */
+
+.navbar {
+    background: #1e293b;
+    border-bottom: 1px solid #334155;
+    padding: 18px 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.navbar strong {
+    color: #60a5fa;
+    font-size: 23px;
+    letter-spacing: 3px;
+}
+
+.navbar form {
+    margin: 0;
+}
+
+
+/* ==========================================
+   7. DASHBOARD DEL USUARIO
+   ========================================== */
+
+.dashboard {
+    max-width: 900px;
+    margin: 30px auto;
+    padding: 20px;
+}
+
+.role {
+    background: #334155;
+    color: #93c5fd;
+    padding: 6px 10px;
+    border-radius: 4px;
+    display: inline-block;
+    margin: 3px;
+    font-size: 13px;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 18px;
+}
+
+th, td {
+    text-align: left;
+    padding: 14px;
+    border-bottom: 1px solid #475569;
+    overflow-wrap: anywhere;
+}
+
+th {
+    color: #93c5fd;
+    width: 35%;
+}
+
+
+/* ==========================================
+   8. MODULOS DE MESA DE AYUDA TI
+   ========================================== */
+
+.modules {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    margin-top: 20px;
+}
+
+.module {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 20px;
+}
+
+.module h3 {
+    color: #93c5fd;
+    margin-top: 0;
+}
+
+.module p {
+    color: #94a3b8;
+    font-size: 14px;
+}
+
+
+/* ==========================================
+   9. PAGINA DE ERRORES
+   ========================================== */
+
+.error-status {
+    background: #450a0a;
+    color: #fca5a5;
+    border: 1px solid #991b1b;
+    padding: 10px;
+    border-radius: 6px;
+    margin-bottom: 20px;
+}
+
+
+/* ==========================================
+   10. PIE DE PAGINA
+   ========================================== */
+
+footer {
+    color: #94a3b8;
+    font-size: 13px;
+    text-align: center;
+    padding: 24px;
+}
+
+
+/* ==========================================
+   11. DISENO ADAPTABLE A PANTALLAS
+   ========================================== */
+
+@media (max-width: 600px) {
+
+    .card {
+        padding: 20px;
+    }
+
+    .modules {
+        grid-template-columns: 1fr;
+    }
+
+    .navbar {
+        padding: 15px;
+    }
+
+    .navbar strong {
+        font-size: 18px;
+    }
+
+    .dashboard {
+        padding: 12px;
+    }
+
+    th, td {
+        padding: 10px;
+        font-size: 13px;
+    }
+
+    .brand {
+        font-size: 26px;
+    }
+}
+
+/* Resultado de las pruebas de autorizacion */
+.permitido {
+    color: #1b7f3b;
+    font-weight: bold;
+}
+
+.denegado {
+    color: #b42318;
+    font-weight: bold;
+}

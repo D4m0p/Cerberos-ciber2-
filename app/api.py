@@ -1,0 +1,797 @@
+from flask import Blueprint, request, jsonify, g
+
+from database import get_db
+from authorization import require_token
+
+api = Blueprint("api", __name__, url_prefix="/api")
+
+ESTADOS_TICKET = {"ABIERTO", "EN_PROCESO", "RESUELTO", "CERRADO"}
+PRIORIDADES = {"BAJA", "MEDIA", "ALTA", "CRITICA"}
+
+
+def tiene_rol(*roles):
+    return bool(g.roles.intersection(roles))
+
+
+def tiene_scope(scope):
+    return scope in g.scopes
+
+
+def respuesta_prohibida():
+    return jsonify({"error": "forbidden"}), 403
+
+
+def registrar_auditoria(accion, recurso, recurso_id=None,
+                        resultado="EXITOSO", detalle=None):
+    db = get_db()
+    try:
+        db.execute("""
+            INSERT INTO auditoria
+            (usuario_sub, accion, recurso, recurso_id, resultado, detalle)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (
+            g.principal.get("sub"),
+            accion,
+            recurso,
+            recurso_id,
+            resultado,
+            detalle
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+
+@api.after_request
+def registrar_usuario(response):
+    """Actualiza el registro del usuario cuyo token fue validado."""
+    principal = getattr(g, "principal", None)
+    if principal and response.status_code < 500:
+        db = get_db()
+        try:
+            db.execute("""
+                INSERT INTO usuarios (sub, usuario, roles, area, ultimo_acceso)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(sub) DO UPDATE SET
+                    usuario = excluded.usuario,
+                    roles = excluded.roles,
+                    area = excluded.area,
+                    ultimo_acceso = CURRENT_TIMESTAMP
+            """, (
+                principal["sub"],
+                principal.get("preferred_username", "desconocido"),
+                " ".join(sorted(r for r in g.roles if r.startswith("ROL_"))),
+                g.area,
+            ))
+            db.commit()
+        finally:
+            db.close()
+    return response
+
+
+def es_tecnico(sub):
+    """Comprueba que el sub pertenezca a un usuario con ROL_TECNICO."""
+    db = get_db()
+    try:
+        fila = db.execute(
+            "SELECT roles FROM usuarios WHERE sub = ?", (sub,)
+        ).fetchone()
+    finally:
+        db.close()
+    return bool(fila) and "ROL_TECNICO" in fila["roles"].split()
+
+
+@api.after_request
+def auditar_denegaciones(response):
+    """Registra en la auditoría todo intento rechazado (401 o 403).
+
+    Se hace en un solo lugar para que ningún endpoint quede sin registrar
+    sus denegaciones. El token nunca se guarda: solo el sub del usuario.
+    """
+    if response.status_code in (401, 403):
+        principal = getattr(g, "principal", None) or {}
+        try:
+            motivo = (response.get_json(silent=True) or {}).get("error")
+        except Exception:
+            motivo = None
+        db = get_db()
+        try:
+            db.execute("""
+                INSERT INTO auditoria
+                (usuario_sub, accion, recurso, recurso_id, resultado, detalle)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (
+                principal.get("sub", "anonimo"),
+                request.method,
+                request.path[:200],
+                None,
+                "DENEGADO",
+                f"HTTP {response.status_code} {motivo or ''} "
+                f"usuario={principal.get('preferred_username', '-')}".strip()
+            ))
+            db.commit()
+        finally:
+            db.close()
+    return response
+
+
+def ticket_visible(ticket):
+    roles = g.roles
+    sub = g.principal.get("sub")
+
+    if tiene_rol("ROL_ADMIN", "ROL_AUDITOR"):
+        return True
+
+    if tiene_rol("ROL_SUPERVISOR", "ROL_JEFE_AREA"):
+        if ticket["area"] == g.area:
+            return True
+
+    if ticket["creador_sub"] == sub:
+        return True
+
+    if tiene_rol("ROL_TECNICO") and ticket["tecnico_sub"] == sub:
+        return True
+
+    return False
+
+
+def solicitud_visible(solicitud):
+    roles = g.roles
+    propia = solicitud["creador_sub"] == g.principal.get("sub")
+
+    if tiene_rol("ROL_ADMIN", "ROL_AUDITOR",
+                 "ROL_TECNICO", "ROL_SUPERVISOR"):
+        return True
+
+    if tiene_rol("ROL_JEFE_AREA"):
+        return solicitud["area"] == g.area
+
+    if tiene_rol("ROL_EMPLEADO"):
+        return propia
+
+    return False
+
+
+@api.route("/salud", methods=["GET"])
+def salud():
+    return jsonify({
+        "aplicacion": "Cerberos API",
+        "estado": "activa"
+    }), 200
+
+
+# --------------------------------------------------
+# TICKETS
+# --------------------------------------------------
+
+@api.route("/tickets", methods=["POST"])
+@require_token
+def crear_ticket():
+    if not tiene_rol("ROL_EMPLEADO"):
+        return respuesta_prohibida()
+
+    if not tiene_scope("tickets:crear"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    data = request.get_json(silent=True) or {}
+    titulo = data.get("titulo")
+    descripcion = data.get("descripcion")
+
+    if not isinstance(titulo, str) or not titulo.strip():
+        return jsonify({"error": "titulo_obligatorio"}), 400
+
+    if not isinstance(descripcion, str) or not descripcion.strip():
+        return jsonify({"error": "descripcion_obligatoria"}), 400
+
+    if not g.area:
+        return jsonify({"error": "missing_area"}), 400
+
+    db = get_db()
+    try:
+        cursor = db.execute("""
+            INSERT INTO tickets
+            (titulo, descripcion, creador_sub, creador_usuario, area)
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            titulo.strip(),
+            descripcion.strip(),
+            g.principal["sub"],
+            g.principal.get("preferred_username", "desconocido"),
+            g.area
+        ))
+        ticket_id = cursor.lastrowid
+        db.commit()
+    finally:
+        db.close()
+
+    registrar_auditoria("CREAR", "TICKET", ticket_id)
+
+    return jsonify({
+        "mensaje": "Ticket creado correctamente.",
+        "ticket_id": ticket_id
+    }), 201
+
+
+@api.route("/tickets", methods=["GET"])
+@require_token
+def listar_tickets():
+    if not tiene_scope("tickets:leer"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    if not tiene_rol(
+        "ROL_ADMIN", "ROL_AUDITOR", "ROL_TECNICO",
+        "ROL_SUPERVISOR", "ROL_JEFE_AREA", "ROL_EMPLEADO"
+    ):
+        return respuesta_prohibida()
+
+    db = get_db()
+    try:
+        tickets = db.execute("""
+            SELECT * FROM tickets ORDER BY fecha_creacion DESC
+        """).fetchall()
+    finally:
+        db.close()
+
+    visibles = [
+        dict(t) for t in tickets if ticket_visible(t)
+    ]
+
+    return jsonify(visibles), 200
+
+
+@api.route("/tickets/<int:ticket_id>", methods=["GET"])
+@require_token
+def consultar_ticket(ticket_id):
+    if not tiene_scope("tickets:leer"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    if not tiene_rol(
+        "ROL_ADMIN", "ROL_AUDITOR", "ROL_TECNICO",
+        "ROL_SUPERVISOR", "ROL_JEFE_AREA", "ROL_EMPLEADO"
+    ):
+        return respuesta_prohibida()
+
+    db = get_db()
+    try:
+        ticket = db.execute(
+            "SELECT * FROM tickets WHERE id = ?",
+            (ticket_id,)
+        ).fetchone()
+    finally:
+        db.close()
+
+    if not ticket:
+        return jsonify({"error": "not_found"}), 404
+
+    if not ticket_visible(ticket):
+        return respuesta_prohibida()
+
+    return jsonify(dict(ticket)), 200
+
+
+@api.route("/tickets/<int:ticket_id>", methods=["PATCH"])
+@require_token
+def actualizar_ticket(ticket_id):
+    if not tiene_scope("tickets:actualizar"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    if not tiene_rol("ROL_EMPLEADO", "ROL_TECNICO", "ROL_SUPERVISOR"):
+        return respuesta_prohibida()
+
+    data = request.get_json(silent=True) or {}
+
+    db = get_db()
+    try:
+        ticket = db.execute(
+            "SELECT * FROM tickets WHERE id = ?",
+            (ticket_id,)
+        ).fetchone()
+
+        if not ticket:
+            return jsonify({"error": "not_found"}), 404
+
+        roles = g.roles
+        sub = g.principal.get("sub")
+
+        if tiene_rol("ROL_ADMIN", "ROL_AUDITOR", "ROL_JEFE_AREA"):
+            return respuesta_prohibida()
+
+        creador = (
+            tiene_rol("ROL_EMPLEADO")
+            and ticket["creador_sub"] == sub
+        )
+        tecnico = (
+            tiene_rol("ROL_TECNICO")
+            and ticket["tecnico_sub"] == sub
+        )
+        supervisor = (
+            tiene_rol("ROL_SUPERVISOR")
+            and ticket["area"] == g.area
+        )
+
+        if not (creador or tecnico or supervisor):
+            return respuesta_prohibida()
+
+        permitidos = {}
+
+        if creador:
+            if "titulo" in data:
+                if not isinstance(data["titulo"], str) or not data["titulo"].strip():
+                    return jsonify({"error": "titulo_invalido"}), 400
+                permitidos["titulo"] = data["titulo"].strip()
+
+            if "descripcion" in data:
+                if not isinstance(data["descripcion"], str) or not data["descripcion"].strip():
+                    return jsonify({"error": "descripcion_invalida"}), 400
+                permitidos["descripcion"] = data["descripcion"].strip()
+
+        if tecnico or supervisor:
+            if "estado" in data:
+                if data["estado"] not in ESTADOS_TICKET:
+                    return jsonify({"error": "estado_invalido"}), 400
+                permitidos["estado"] = data["estado"]
+
+        if supervisor:
+            if "prioridad" in data:
+                if data["prioridad"] not in PRIORIDADES:
+                    return jsonify({"error": "prioridad_invalida"}), 400
+                permitidos["prioridad"] = data["prioridad"]
+
+            if "tecnico_sub" in data:
+                valor = data["tecnico_sub"]
+                if valor is not None and not isinstance(valor, str):
+                    return jsonify({"error": "tecnico_invalido"}), 400
+                # Solo se puede asignar a alguien que sea ROL_TECNICO
+                if valor is not None and not es_tecnico(valor):
+                    return jsonify({
+                        "error": "tecnico_invalido",
+                        "message": "La persona asignada no es un técnico registrado."
+                    }), 400
+                permitidos["tecnico_sub"] = valor
+
+        if not permitidos:
+            return jsonify({"error": "no_permitted_changes"}), 403
+
+        asignaciones = ", ".join(
+            f"{campo} = ?" for campo in permitidos
+        )
+        valores = list(permitidos.values()) + [ticket_id]
+
+        db.execute(
+            f"UPDATE tickets SET {asignaciones} WHERE id = ?",
+            valores
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    registrar_auditoria("ACTUALIZAR", "TICKET", ticket_id)
+
+    return jsonify({
+        "mensaje": "Ticket actualizado correctamente."
+    }), 200
+
+
+# --------------------------------------------------
+# SOLICITUDES DE ACCESO
+# --------------------------------------------------
+
+@api.route("/accesos", methods=["POST"])
+@require_token
+def crear_solicitud_acceso():
+    if not tiene_rol("ROL_EMPLEADO"):
+        return respuesta_prohibida()
+
+    if not tiene_scope("accesos:crear"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    data = request.get_json(silent=True) or {}
+    sistema = data.get("sistema")
+    motivo = data.get("motivo")
+
+    if not isinstance(sistema, str) or not sistema.strip():
+        return jsonify({"error": "sistema_obligatorio"}), 400
+
+    if not isinstance(motivo, str) or not motivo.strip():
+        return jsonify({"error": "motivo_obligatorio"}), 400
+
+    if not g.area:
+        return jsonify({"error": "missing_area"}), 400
+
+    db = get_db()
+    try:
+        cursor = db.execute("""
+            INSERT INTO solicitudes_acceso
+            (sistema, motivo, creador_sub, creador_usuario, area)
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            sistema.strip(),
+            motivo.strip(),
+            g.principal["sub"],
+            g.principal.get("preferred_username", "desconocido"),
+            g.area
+        ))
+        solicitud_id = cursor.lastrowid
+        db.commit()
+    finally:
+        db.close()
+
+    registrar_auditoria(
+        "CREAR", "SOLICITUD_ACCESO", solicitud_id
+    )
+
+    return jsonify({
+        "mensaje": "Solicitud creada correctamente.",
+        "solicitud_id": solicitud_id
+    }), 201
+
+
+@api.route("/accesos", methods=["GET"])
+@require_token
+def listar_solicitudes_acceso():
+    if tiene_rol("ROL_EMPLEADO"):
+        if not tiene_scope("accesos:leer_propios"):
+            return jsonify({"error": "insufficient_scope"}), 403
+
+    elif tiene_rol(
+        "ROL_ADMIN", "ROL_AUDITOR", "ROL_TECNICO",
+        "ROL_SUPERVISOR", "ROL_JEFE_AREA"
+    ):
+        if not tiene_scope("accesos:leer"):
+            return jsonify({"error": "insufficient_scope"}), 403
+
+    else:
+        return respuesta_prohibida()
+
+    db = get_db()
+    try:
+        solicitudes = db.execute("""
+            SELECT * FROM solicitudes_acceso
+            ORDER BY fecha_creacion DESC
+        """).fetchall()
+    finally:
+        db.close()
+
+    visibles = [
+        dict(s) for s in solicitudes if solicitud_visible(s)
+    ]
+
+    return jsonify(visibles), 200
+
+
+def procesar_decision(solicitud_id, nuevo_estado):
+    if not tiene_rol("ROL_JEFE_AREA"):
+        return respuesta_prohibida()
+
+    if not tiene_scope("accesos:aprobar"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    db = get_db()
+    try:
+        solicitud = db.execute(
+            "SELECT * FROM solicitudes_acceso WHERE id = ?",
+            (solicitud_id,)
+        ).fetchone()
+
+        if not solicitud:
+            return jsonify({"error": "not_found"}), 404
+
+        if solicitud["creador_sub"] == g.principal.get("sub"):
+            return jsonify({
+                "error": "self_approval_forbidden",
+                "message": "No puedes aprobar ni rechazar tu propia solicitud."
+            }), 403
+
+        if not g.area:
+            return jsonify({"error": "missing_area"}), 400
+
+        if solicitud["area"] != g.area:
+            return respuesta_prohibida()
+
+        if solicitud["estado"] != "PENDIENTE":
+            return jsonify({"error": "invalid_status"}), 409
+
+        cursor = db.execute("""
+            UPDATE solicitudes_acceso
+            SET estado = ?,
+                aprobador_sub = ?,
+                fecha_aprobacion = CURRENT_TIMESTAMP
+            WHERE id = ? AND estado = 'PENDIENTE'
+        """, (
+            nuevo_estado,
+            g.principal["sub"],
+            solicitud_id
+        ))
+
+        if cursor.rowcount != 1:
+            return jsonify({"error": "decision_conflict"}), 409
+
+        db.commit()
+    finally:
+        db.close()
+
+    accion = "APROBAR" if nuevo_estado == "APROBADA" else "RECHAZAR"
+    registrar_auditoria(accion, "SOLICITUD_ACCESO", solicitud_id)
+
+    return jsonify({
+        "mensaje": f"Solicitud {nuevo_estado.lower()} correctamente."
+    }), 200
+
+
+@api.route("/accesos/<int:solicitud_id>/aprobar", methods=["POST"])
+@require_token
+def aprobar_solicitud_acceso(solicitud_id):
+    return procesar_decision(solicitud_id, "APROBADA")
+
+
+@api.route("/accesos/<int:solicitud_id>/rechazar", methods=["POST"])
+@require_token
+def rechazar_solicitud_acceso(solicitud_id):
+    return procesar_decision(solicitud_id, "RECHAZADA")
+
+
+@api.route("/accesos/<int:solicitud_id>/ejecutar", methods=["POST"])
+@require_token
+def ejecutar_solicitud_acceso(solicitud_id):
+    if not tiene_rol("ROL_TECNICO"):
+        return respuesta_prohibida()
+
+    if not tiene_scope("accesos:escribir"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    db = get_db()
+    try:
+        solicitud = db.execute(
+            "SELECT * FROM solicitudes_acceso WHERE id = ?",
+            (solicitud_id,)
+        ).fetchone()
+
+        if not solicitud:
+            return jsonify({"error": "not_found"}), 404
+
+        if solicitud["estado"] != "APROBADA":
+            return jsonify({
+                "error": "not_approved",
+                "message": "Solo se pueden ejecutar solicitudes aprobadas."
+            }), 409
+
+        # Separación de funciones: quien aprueba no puede ejecutar.
+        if solicitud["aprobador_sub"] == g.principal.get("sub"):
+            return jsonify({
+                "error": "approver_cannot_execute",
+                "message": "Quien aprueba una solicitud no puede ejecutarla."
+            }), 403
+
+        cursor = db.execute("""
+            UPDATE solicitudes_acceso
+            SET estado = 'EJECUTADA',
+                ejecutor_sub = ?,
+                fecha_ejecucion = CURRENT_TIMESTAMP
+            WHERE id = ? AND estado = 'APROBADA'
+        """, (g.principal["sub"], solicitud_id))
+
+        if cursor.rowcount != 1:
+            return jsonify({"error": "execution_conflict"}), 409
+
+        db.commit()
+    finally:
+        db.close()
+
+    registrar_auditoria(
+        "EJECUTAR", "SOLICITUD_ACCESO", solicitud_id
+    )
+
+    return jsonify({
+        "mensaje": "Solicitud ejecutada correctamente."
+    }), 200
+
+
+# --------------------------------------------------
+# COMENTARIOS
+# --------------------------------------------------
+
+@api.route("/tickets/<int:ticket_id>/comentarios", methods=["GET"])
+@require_token
+def listar_comentarios(ticket_id):
+    if not tiene_scope("tickets:leer"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    if not tiene_rol(
+        "ROL_ADMIN", "ROL_AUDITOR", "ROL_TECNICO",
+        "ROL_SUPERVISOR", "ROL_JEFE_AREA", "ROL_EMPLEADO"
+    ):
+        return respuesta_prohibida()
+
+    db = get_db()
+    try:
+        ticket = db.execute(
+            "SELECT * FROM tickets WHERE id = ?",
+            (ticket_id,)
+        ).fetchone()
+
+        if not ticket:
+            return jsonify({"error": "not_found"}), 404
+
+        if not ticket_visible(ticket):
+            return respuesta_prohibida()
+
+        comentarios = db.execute("""
+            SELECT * FROM comentarios
+            WHERE ticket_id = ?
+            ORDER BY fecha_creacion ASC
+        """, (ticket_id,)).fetchall()
+    finally:
+        db.close()
+
+    return jsonify([dict(c) for c in comentarios]), 200
+
+
+@api.route("/tickets/<int:ticket_id>/comentarios", methods=["POST"])
+@require_token
+def crear_comentario(ticket_id):
+    if not tiene_scope("tickets:comentar"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    if not tiene_rol("ROL_EMPLEADO", "ROL_TECNICO", "ROL_SUPERVISOR"):
+        return respuesta_prohibida()
+
+    db = get_db()
+    try:
+        ticket = db.execute(
+            "SELECT * FROM tickets WHERE id = ?",
+            (ticket_id,)
+        ).fetchone()
+
+        if not ticket:
+            return jsonify({"error": "not_found"}), 404
+
+        roles = g.roles
+        sub = g.principal.get("sub")
+
+        permitido = (
+            (
+                "ROL_EMPLEADO" in roles
+                and ticket["creador_sub"] == sub
+            )
+            or (
+                "ROL_TECNICO" in roles
+                and ticket["tecnico_sub"] == sub
+            )
+            or (
+                "ROL_SUPERVISOR" in roles
+                and ticket["area"] == g.area
+            )
+        )
+
+        if not permitido:
+            return respuesta_prohibida()
+
+        data = request.get_json(silent=True) or {}
+        contenido = data.get("contenido")
+
+        if not isinstance(contenido, str) or not contenido.strip():
+            return jsonify({"error": "missing_content"}), 400
+
+        cursor = db.execute("""
+            INSERT INTO comentarios (ticket_id, autor_sub, contenido)
+            VALUES (?, ?, ?)
+        """, (ticket_id, sub, contenido.strip()))
+
+        comentario_id = cursor.lastrowid
+        db.commit()
+    finally:
+        db.close()
+
+    registrar_auditoria("CREAR", "COMENTARIO", comentario_id)
+
+    return jsonify({
+        "mensaje": "Comentario creado correctamente.",
+        "comentario_id": comentario_id
+    }), 201
+
+
+# --------------------------------------------------
+# AUDITORÍA
+# --------------------------------------------------
+
+@api.route("/auditoria", methods=["GET"])
+@require_token
+def consultar_auditoria():
+    if not tiene_rol("ROL_ADMIN", "ROL_AUDITOR"):
+        return respuesta_prohibida()
+
+    if not tiene_scope("auditoria:leer"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    db = get_db()
+    try:
+        registros = db.execute("""
+            SELECT * FROM auditoria
+            ORDER BY fecha DESC
+            LIMIT 200
+        """).fetchall()
+    finally:
+        db.close()
+
+    return jsonify([dict(r) for r in registros]), 200
+
+
+# --------------------------------------------------
+# ESTADÍSTICAS
+# --------------------------------------------------
+
+@api.route("/estadisticas", methods=["GET"])
+@require_token
+def consultar_estadisticas():
+    if not tiene_scope("estadisticas:leer"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    roles = g.roles
+    sub = g.principal.get("sub")
+
+    # Invitados: únicamente estadísticas agregadas públicas.
+    if tiene_rol("ROL_INVITADO"):
+        filtro_tickets = ""
+        filtro_accesos = ""
+        parametros_tickets = ()
+        parametros_accesos = ()
+
+    elif tiene_rol(
+        "ROL_ADMIN", "ROL_AUDITOR", "ROL_TECNICO", "ROL_SUPERVISOR"
+    ):
+        filtro_tickets = ""
+        filtro_accesos = ""
+        parametros_tickets = ()
+        parametros_accesos = ()
+
+    elif tiene_rol("ROL_JEFE_AREA"):
+        if not g.area:
+            return jsonify({"error": "missing_area"}), 400
+
+        filtro_tickets = "WHERE area = ?"
+        filtro_accesos = "WHERE area = ?"
+        parametros_tickets = (g.area,)
+        parametros_accesos = (g.area,)
+
+    elif tiene_rol("ROL_EMPLEADO"):
+        filtro_tickets = "WHERE creador_sub = ?"
+        filtro_accesos = "WHERE creador_sub = ?"
+        parametros_tickets = (sub,)
+        parametros_accesos = (sub,)
+
+    else:
+        return respuesta_prohibida()
+
+    db = get_db()
+    try:
+        total_tickets = db.execute(
+            f"SELECT COUNT(*) FROM tickets {filtro_tickets}",
+            parametros_tickets
+        ).fetchone()[0]
+
+        total_accesos = db.execute(
+            f"SELECT COUNT(*) FROM solicitudes_acceso {filtro_accesos}",
+            parametros_accesos
+        ).fetchone()[0]
+
+        filtro_abiertos = (
+            f"{filtro_tickets} "
+            f"{'AND' if filtro_tickets else 'WHERE'} estado = 'ABIERTO'"
+        )
+
+        tickets_abiertos = db.execute(
+            f"SELECT COUNT(*) FROM tickets {filtro_abiertos}",
+            parametros_tickets
+        ).fetchone()[0]
+    finally:
+        db.close()
+
+    return jsonify({
+        "total_tickets": total_tickets,
+        "total_solicitudes_acceso": total_accesos,
+        "tickets_abiertos": tickets_abiertos
+    }), 200
+
+
+def registrar_rutas(app):
+    app.register_blueprint(api)

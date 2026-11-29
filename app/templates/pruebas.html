@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cerberos | Pruebas de autorización</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header class="navbar">
+        <strong>CERBEROS</strong>
+        <form action="{{ url_for('logout') }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="button danger" type="submit">Cerrar sesión</button>
+        </form>
+    </header>
+    <main class="dashboard">
+        <section class="card">
+            <h1>Pruebas de autorización</h1>
+            <p>
+                Usuario <strong>{{ user.username }}</strong>, área
+                <strong>{{ user.area }}</strong>, roles:
+                {% for role in user.roles %}<span class="role">{{ role }}</span>{% endfor %}
+            </p>
+            <p>
+                Cada fila es una llamada real a la API con su access token.
+                Los intentos denegados quedan registrados en la auditoría.
+            </p>
+            <table>
+                <tr>
+                    <th>Operación</th>
+                    <th>Petición</th>
+                    <th>HTTP</th>
+                    <th>Resultado</th>
+                    <th>Detalle</th>
+                </tr>
+                {% for r in resultados %}
+                <tr>
+                    <td>{{ r.nombre }}</td>
+                    <td><code>{{ r.metodo }} {{ r.ruta }}</code></td>
+                    <td>{{ r.codigo or "-" }}</td>
+                    <td class="{{ 'permitido' if r.permitido else 'denegado' }}">
+                        {{ "Permitido" if r.permitido else "Denegado" }}
+                    </td>
+                    <td>{{ r.detalle }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+        </section>
+        <p><a class="button" href="{{ url_for('dashboard') }}">Volver al panel</a></p>
+    </main>
+    <footer>Cerberos | Ciberseguridad II | Fases 4 y 5</footer>
+</body>
+</html>

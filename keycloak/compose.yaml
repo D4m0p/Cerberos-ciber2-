@@ -1,0 +1,38 @@
+name: cerberos-keycloak
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:latest
+    container_name: cerberos-keycloak
+    command: ["start-dev"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD}
+      KC_HOSTNAME: ${KC_HOSTNAME}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/certs/keycloak.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/conf/certs/keycloak.key
+      JAVA_OPTS_APPEND: "-Djavax.net.ssl.trustStore=/opt/keycloak/conf/certs/cacerts -Djavax.net.ssl.trustStorePassword=changeit"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./certs/samba-ca.pem:/opt/keycloak/conf/truststore/samba-ca.pem:ro
+      - ./certs/cacerts:/opt/keycloak/conf/certs/cacerts:ro
+      - ./certs/keycloak.crt:/opt/keycloak/conf/certs/keycloak.crt:ro
+      - ./certs/keycloak.key:/opt/keycloak/conf/certs/keycloak.key:ro
+    networks:
+      cerberos-net:
+        aliases:
+          - keycloak.cerberos.lab
+    # Solo HTTPS y solo en la maquina local. El puerto HTTP 8080 queda
+    # dentro del contenedor (lo usa kcadm para administrar) y no se publica.
+    ports:
+      - "127.0.0.1:8443:8443"
+    restart: always
+
+volumes:
+  keycloak-data:
+
+networks:
+  cerberos-net:
+    external: true
+    name: cerberos-net

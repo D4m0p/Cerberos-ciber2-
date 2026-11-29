@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Cerberos | Inicio</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+    <main class="container">
+
+        <section class="card">
+
+            <div class="brand">
+                CERBEROS
+            </div>
+
+            <p class="subtitle">
+                Mesa de ayuda TI y control de accesos
+            </p>
+
+            <hr>
+
+            <h1>Bienvenido a Cerberos</h1>
+
+            <p>
+                Plataforma de gestion de solicitudes
+                de soporte tecnico y acceso a sistemas.
+            </p>
+
+            <p>
+                Utiliza tu cuenta institucional
+                para ingresar de forma segura.
+            </p>
+
+            {% if user %}
+
+                <a class="button"
+                   href="{{ url_for('dashboard') }}">
+
+                    Ir al panel
+
+                </a>
+
+            {% else %}
+
+                <a class="button"
+                   href="{{ url_for('login') }}">
+
+                    Iniciar sesion
+
+                </a>
+
+            {% endif %}
+
+            <div class="security">
+
+                <p>Conexion segura mediante HTTPS</p>
+
+                <p>OpenID Connect + PKCE S256</p>
+
+            </div>
+
+        </section>
+
+    </main>
+
+    <footer>
+
+        Cerberos | Proyecto de Ciberseguridad II
+
+    </footer>
+
+</body>
+
+</html>

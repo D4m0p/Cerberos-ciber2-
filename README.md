@@ -9,9 +9,9 @@ identificación, autenticación con OpenID Connect y autorización por roles sob
 |---|---|---|
 | 1 | Diseño y nomenclatura (E1) | Hecha: `docs/E1-Diseno-Cerberos.docx`, secciones 1 a 3 |
 | 2 | Directorio Samba AD DC | Hecha: `directorio/`, `docs/evidencias/fase2/` y sección 4 del documento |
-| 3 | Keycloak (IdP) | Pendiente |
-| 4 | Login OIDC en la aplicación | Pendiente |
-| 5 | Autorización en la API | Pendiente |
+| 3 | Keycloak (IdP) | Hecha: `keycloak/` (realm `proyecto-accesos`, federación LDAPS, TOTP por rol) |
+| 4 | Login OIDC en la aplicación | Hecha: `app/` (Authorization Code + PKCE, HTTPS, logout con revocación) |
+| 5 | Autorización en la API | Hecha: `app/api.py` (JWKS, scopes por rol, propiedad, auditoría) |
 | 6 | Pruebas y evidencias | Pendiente |
 | 7 | Informe y sustentación | Pendiente |
 
@@ -20,11 +20,19 @@ identificación, autenticación con OpenID Connect y autorización por roles sob
 ```
 directorio/                    Samba AD DC en contenedor: imagen, compose, datos y scripts
   datos/                       ous.csv, grupos.csv y usuarios.csv (lo que se carga en el dominio)
+keycloak/                      Keycloak en contenedor y configuración del realm
+  configurar-realm.sh          Deja el realm como exige la guía (se puede correr varias veces)
+app/                           Aplicación Flask: login OIDC (Fase 4) y API protegida (Fase 5)
+  app.py                       Login, callback, sesión, logout, panel TI y página de pruebas
+  api.py                       Endpoints de tickets, solicitudes de acceso, auditoría y estadísticas
+  authorization.py             Validación del access token (JWKS, iss, aud, exp, typ, azp)
+  database.py                  Esquema SQLite (tickets, solicitudes, comentarios, usuarios, auditoría)
 docs/
   E1-Diseno-Cerberos.docx      Informe del proyecto (diseño y Fase 2)
   arquitectura.drawio / .png   Diagrama de arquitectura
   evidencias/fase2/            Salida de cada prueba del directorio (texto)
   evidencias/fase2/capturas/   Capturas de las pruebas (las figuras del informe)
+  evidencias/fase5/            Matriz de autorización y validaciones de la API
 ```
 
 ## Documento del proyecto
@@ -99,7 +107,8 @@ evidencias.
 - `directorio/.env`: contraseña del administrador del dominio y de la cuenta de servicio.
   No se sube; en el repositorio solo está `.env.example`.
 - `directorio/secretos/usuarios.txt`: contraseñas iniciales de los usuarios (24 caracteres
-  aleatorios, permisos 600). Tampoco se sube.
+  aleatorios, permisos 600). Tampoco se sube. El equipo las restableció después a una
+  contraseña de prueba común, que está en la guía interna de la VM.
 
 ### Samba sin root
 
@@ -123,3 +132,65 @@ LDAPTLS_REQCERT=never ldapsearch -H ldaps://127.0.0.1:1636 \
 
 `LDAPTLS_REQCERT=never` es solo porque el certificado de Samba es autofirmado; en la Fase 3
 Keycloak lo va a validar con un truststore.
+
+## Keycloak (Fase 3)
+
+```bash
+cd keycloak
+cp .env.example .env            # usuario y contraseña del administrador de Keycloak
+podman compose up -d
+./configurar-realm.sh           # en la VM; en otra máquina: APP_URL=https://localhost:5443 ./configurar-realm.sh
+```
+
+Keycloak publica solo HTTPS en `127.0.0.1:8443`. El HTTP 8080 queda dentro del contenedor.
+
+| Requisito (guía 7.2 y 8) | Cómo queda |
+|---|---|
+| Realm | `proyecto-accesos` |
+| Federación | `ldaps://dc1.cerberos.lab:636` con `svc-cerberos-ldapbind`, solo lectura; el directorio es la única fuente de usuarios |
+| Grupo → rol | Mapper de grupos: `GRP_<ÁREA>_<ROL>` → `ROL_<NOMBRE>` |
+| Cliente | `cli-mesa-it-dev`, confidencial; solo Authorization Code + PKCE S256; Implicit y ROPC apagados |
+| redirect_uri | Exacta: `https://localhost:5000/callback` |
+| Tokens | Access token de 5 min; refresh token de un solo uso (rotación) |
+| TOTP | Obligatorio para `ROL_ADMIN`, `ROL_AUDITOR` y `ROL_JEFE_AREA` (flujo `browser-cerberos`); opcional para el resto |
+| Scopes | Cada scope está ligado a los roles que lo necesitan: Keycloak no lo entrega a otro rol |
+| Bloqueo | 5 intentos fallidos → 15 min (además de la política del directorio) |
+| Eventos | Eventos de login y de administración guardados 30 días |
+
+## Aplicación y API (Fases 4 y 5)
+
+```bash
+cd app
+cp .env.example .env            # secreto del cliente, rutas de certificados y APP_BASE_URL
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python app.py         # https://localhost:5000
+```
+
+En la VM la aplicación corre como servicio (`systemctl --user status cerberos-app`) y arranca
+sola junto con los contenedores.
+
+- **Login:** Authorization Code + PKCE (S256), `state` y `nonce`; el ID token se valida
+  (firma, `iss`, `aud`, `azp`, `exp`, `nonce`) y la sesión queda en el servidor con cookie
+  `Secure`, `HttpOnly` y `SameSite=Lax`. Logout por POST con CSRF: revoca el refresh token y
+  cierra la sesión en Keycloak.
+- **API (`/api/...`):** cada petición exige `Authorization: Bearer`; se valida firma (JWKS,
+  solo RS256), `iss`, `aud` (`cerberos-api`), `exp`, `nbf`, `typ` y `azp`. Cada endpoint
+  comprueba rol y scope y deniega por defecto. El empleado solo ve y modifica lo suyo; quien
+  pide no aprueba, el jefe solo aprueba su área y quien aprueba no ejecuta.
+- **Auditoría:** las operaciones correctas y **todos los intentos denegados (401/403)** se
+  guardan en la tabla `auditoria`, que solo leen `ROL_ADMIN` y `ROL_AUDITOR`.
+- **Página de pruebas:** desde el panel, «Probar permisos de la API» llama a la API con el
+  token del usuario y muestra qué le permite y qué le niega su rol.
+
+| Rol | Ver tickets | Crear ticket | Ver solicitudes | Crear solicitud | Auditoría | Estadísticas |
+|---|---|---|---|---|---|---|
+| ROL_EMPLEADO | propios | sí | propias | sí | no | propias |
+| ROL_TECNICO | asignados | no | todas | no | no | globales |
+| ROL_SUPERVISOR | su área | no | todas | no | no | globales |
+| ROL_JEFE_AREA | su área | no | su área | no | no | su área |
+| ROL_AUDITOR | todos | no | todas | no | sí | globales |
+| ROL_ADMIN | todos | no | todas | no | sí | globales |
+| ROL_INVITADO | no | no | no | no | no | agregadas |
+
+La matriz completa, con aprobación, ejecución y comentarios, está en
+`docs/evidencias/fase5/matriz-autorizacion.md`.
