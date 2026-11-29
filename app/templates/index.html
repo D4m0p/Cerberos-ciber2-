@@ -1,33 +1,64 @@
 {% extends "base.html" %}
 {% block titulo %}Mesa de ayuda TI{% endblock %}
-{% block solo %}
-<section class="tarjeta tarjeta--holgada">
-    <div class="inicio__cabecera">
-        <span class="disponible">Servicio en línea</span>
-        <span class="reloj" data-reloj></span>
-    </div>
-    <p class="credencial__frase inicio__frase">
-        La mesa de ayuda de TI de la empresa. Reporte fallas, pida los accesos
-        que necesita para trabajar y siga cada solicitud hasta que se resuelva.
-    </p>
+{% block scripts %}<script src="{{ url_for('static', filename='portada.js') }}" defer></script>{% endblock %}
 
-    <a class="boton boton--acento" href="{{ url_for('login') }}">Iniciar sesión con su cuenta del dominio</a>
+{% block sin_sesion %}
+<div class="portada">
 
-    <h3 class="rotulo">Qué puede hacer aquí</h3>
-    <div class="etiquetas">
-        <span class="etiqueta">Reportar una falla</span>
-        <span class="etiqueta">Pedir un acceso</span>
-        <span class="etiqueta">Aprobar accesos de su equipo</span>
-        <span class="etiqueta">Atender tickets</span>
-        <span class="etiqueta">Revisar la auditoría</span>
-    </div>
+    <header class="portada__barra">
+        <a class="marca portada__marca" href="{{ url_for('index') }}">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+                <circle class="logo-tinta" cx="9" cy="12" r="5"/>
+                <circle class="logo-tinta" cx="23" cy="12" r="5"/>
+                <circle class="logo-acento" cx="16" cy="9" r="6"/>
+                <path class="logo-trazo" d="M6 22c3 5 17 5 20 0" fill="none" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+            <span>Cerberos</span>
+        </a>
+        <span class="disponible portada__estado">Servicio en línea en cerberos.lab</span>
+        <div class="acciones">
+            <button class="pildora pildora--sin-icono tema" type="button" data-cambiar-tema>Tema oscuro</button>
+            <a class="pildora pildora--activa pildora--sin-icono" href="{{ url_for('login') }}">Iniciar sesión</a>
+        </div>
+    </header>
 
-    <h3 class="rotulo">Cómo se protege su cuenta</h3>
-    <ul class="filas">
-        <li><span>Cuenta</span><span>La misma del dominio cerberos.lab</span><span>Samba</span></li>
-        <li><span>Ingreso</span><span>En Keycloak; esta página nunca ve su contraseña</span><span>OIDC</span></li>
-        <li><span>Segundo factor</span><span>Código del celular para administración, auditoría y jefaturas</span><span>TOTP</span></li>
-        <li><span>Permisos</span><span>Cada operación se autoriza en el servidor según su rol</span><span>RBAC</span></li>
-    </ul>
-</section>
+    <p class="portada__migas" aria-hidden="true">Mesa de ayuda <span>›</span> TI</p>
+
+    <main class="portada__heroe">
+        <div class="portada__texto">
+            <p class="portada__sello">Mesa de ayuda de TI</p>
+            <h1 class="portada__titulo">Tres guardianes en la puerta de cada acceso</h1>
+            <p class="portada__bajada">
+                Reporte fallas, pida los accesos que necesita y siga cada solicitud.
+                Se usa su cuenta del dominio, y ningún guardián deja pasar por sí solo.
+            </p>
+            <div class="portada__meta">
+                <a class="boton boton--acento" href="{{ url_for('login') }}">Iniciar sesión con su cuenta</a>
+                <span class="reloj" data-reloj></span>
+            </div>
+        </div>
+
+        <canvas class="portada__lienzo" data-anillos role="img"
+                aria-label="Tres anillos entrelazados: identificar, autenticar y autorizar. Si se quita uno, los otros dos se separan."></canvas>
+    </main>
+
+    <section class="portada__guardianes" aria-labelledby="guardianes-titulo">
+        <h2 id="guardianes-titulo">Los tres guardianes</h2>
+        <div class="portada__lista">
+            <button class="guardian" type="button" data-anillo="0" aria-pressed="false">
+                <span class="guardian__muestra guardian__muestra--0" aria-hidden="true"></span>
+                <span><strong>Identificar</strong>Su cuenta del dominio, guardada en el directorio</span>
+            </button>
+            <button class="guardian" type="button" data-anillo="1" aria-pressed="false">
+                <span class="guardian__muestra guardian__muestra--1" aria-hidden="true"></span>
+                <span><strong>Autenticar</strong>La contraseña en Keycloak y el código de su celular</span>
+            </button>
+            <button class="guardian" type="button" data-anillo="2" aria-pressed="false">
+                <span class="guardian__muestra guardian__muestra--2" aria-hidden="true"></span>
+                <span><strong>Autorizar</strong>Cada operación, revisada en el servidor según su rol</span>
+            </button>
+        </div>
+        <p class="portada__ayuda" data-ayuda>Arrastre los anillos para girarlos. Pulse un guardián para quitarlo.</p>
+    </section>
+</div>
 {% endblock %}

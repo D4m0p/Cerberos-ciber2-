@@ -22,6 +22,7 @@
     <script src="{{ url_for('static', filename='tema.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+    {% block scripts %}{% endblock %}
 </head>
 <body>
 
@@ -133,6 +134,7 @@
 </div>
 
 {% else %}
+{% block sin_sesion %}
 <div class="escena escena--sola">
     <div class="pila">
         <nav class="tarjeta nav" aria-label="Inicio">
@@ -146,6 +148,7 @@
         {{ franja() }}
     </div>
 </div>
+{% endblock %}
 {% endif %}
 
 </body>

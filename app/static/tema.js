@@ -16,6 +16,7 @@
         raiz.setAttribute("data-tema", esOscuro ? "oscuro" : "claro");
         document.querySelectorAll("[data-cambiar-tema]").forEach(function (b) {
             b.textContent = esOscuro ? "Tema claro" : "Tema oscuro";
+            b.setAttribute("aria-label", esOscuro ? "Cambiar a tema claro" : "Cambiar a tema oscuro");
             b.setAttribute("aria-pressed", esOscuro ? "true" : "false");
         });
     }
