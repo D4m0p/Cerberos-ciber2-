@@ -1,89 +1,195 @@
-// Cerberos: tres anillos borromeos en 3D dibujados en un canvas 2D.
+// Cerberos: tres anillos borromeos en 3D con WebGL propio (sin librerias).
 // Cada anillo es un guardian (identificar, autenticar, autorizar). Estan
 // entrelazados de forma que, si se quita uno, los otros dos quedan sueltos.
-// Sin librerias externas: proyeccion en perspectiva y segmentos ordenados
-// por profundidad. Archivo propio por la CSP (script-src 'self').
+// Cada anillo es una malla de tubo continua con prueba de profundidad por
+// pixel, asi que no hay costuras. Archivo propio por la CSP (script-src 'self').
 
 (function () {
     "use strict";
 
     var lienzo = document.querySelector("[data-anillos]");
-    if (!lienzo || !lienzo.getContext) { return; }
+    if (!lienzo) { return; }
 
-    var ctx = lienzo.getContext("2d");
+    var gl = lienzo.getContext("webgl", { antialias: true, alpha: true, premultipliedAlpha: false });
+    if (!gl) { lienzo.hidden = true; return; }
+
     var botones = Array.prototype.slice.call(document.querySelectorAll("[data-anillo]"));
     var ayuda = document.querySelector("[data-ayuda]");
     var sinMovimiento = window.matchMedia &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    // ---------- Geometria ----------
+    // ---------- Geometria: tubo alrededor de una elipse ----------
     // Tres elipses perpendiculares (eje largo en X, Y y Z): anillos borromeos.
-    var A = 1.0, B = 0.56, RADIO_TUBO = 0.075, PASOS = 150;
+    var A = 1.0, B = 0.56, RADIO = 0.08, LARGO = 220, LADOS = 28;
 
-    function punto(i, t) {
+    function centro(i, t) {
         var c = A * Math.cos(t), s = B * Math.sin(t);
         if (i === 0) { return [c, s, 0]; }
         if (i === 1) { return [0, c, s]; }
         return [s, 0, c];
     }
 
-    // Direccion en que se aleja cada anillo al entrar o al separarse
-    var EJES = [[0, 0, 1], [1, 0, 0], [0, 1, 0]];
+    // Normal del plano de cada elipse (tambien, direccion en que se aleja)
+    var NORMAL_PLANO = [[0, 0, 1], [1, 0, 0], [0, 1, 0]];
+
+    function resta(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+    function cruz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+    function unitario(a) { var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+
+    function mallaTubo(i) {
+        var pos = [], nor = [], idx = [];
+        for (var u = 0; u <= LARGO; u++) {
+            var t = (u / LARGO) * Math.PI * 2;
+            var c = centro(i, t);
+            var tan = unitario(resta(centro(i, t + 0.001), centro(i, t - 0.001)));
+            var lado = NORMAL_PLANO[i];             // perpendicular a la tangente
+            var otro = unitario(cruz(tan, lado));   // en el plano, hacia afuera
+            for (var v = 0; v <= LADOS; v++) {
+                var a = (v / LADOS) * Math.PI * 2;
+                var n = [
+                    Math.cos(a) * otro[0] + Math.sin(a) * lado[0],
+                    Math.cos(a) * otro[1] + Math.sin(a) * lado[1],
+                    Math.cos(a) * otro[2] + Math.sin(a) * lado[2]
+                ];
+                pos.push(c[0] + n[0] * RADIO, c[1] + n[1] * RADIO, c[2] + n[2] * RADIO);
+                nor.push(n[0], n[1], n[2]);
+            }
+        }
+        var fila = LADOS + 1;
+        for (var u2 = 0; u2 < LARGO; u2++) {
+            for (var v2 = 0; v2 < LADOS; v2++) {
+                var k = u2 * fila + v2;
+                idx.push(k, k + fila, k + 1, k + 1, k + fila, k + fila + 1);
+            }
+        }
+        return { pos: new Float32Array(pos), nor: new Float32Array(nor), idx: new Uint16Array(idx) };
+    }
+
+    // ---------- Sombreadores ----------
+    var VS = [
+        "attribute vec3 aPos;",
+        "attribute vec3 aNor;",
+        "uniform mat4 uModelo;",
+        "uniform mat4 uProyeccion;",
+        "uniform vec3 uDesplazamiento;",
+        "varying vec3 vNor;",
+        "varying vec3 vPos;",
+        "void main() {",
+        "  vec4 p = uModelo * vec4(aPos + uDesplazamiento, 1.0);",
+        "  vNor = mat3(uModelo) * aNor;",
+        "  vPos = p.xyz;",
+        "  gl_Position = uProyeccion * p;",
+        "}"
+    ].join("\n");
+
+    var FS = [
+        "precision mediump float;",
+        "uniform vec3 uColor;",
+        "uniform vec3 uFondo;",
+        "uniform float uPresencia;",
+        "varying vec3 vNor;",
+        "varying vec3 vPos;",
+        "void main() {",
+        "  vec3 n = normalize(vNor);",
+        "  vec3 luz = normalize(vec3(-0.55, 0.7, 0.75));",
+        "  vec3 ojo = normalize(-vPos);",
+        "  float difusa = max(dot(n, luz), 0.0);",
+        "  float especular = pow(max(dot(reflect(-luz, n), ojo), 0.0), 36.0);",
+        "  float borde = pow(1.0 - max(dot(n, ojo), 0.0), 3.0);",
+        "  vec3 c = uColor * (0.38 + 0.7 * difusa) + vec3(0.55) * especular + uColor * 0.25 * borde;",
+        // Atenuar = mezclar con el fondo (opaco): sin transparencias que ordenar
+        "  gl_FragColor = vec4(mix(uFondo, c, uPresencia), 1.0);",
+        "}"
+    ].join("\n");
+
+    function compilar(tipo, codigo) {
+        var s = gl.createShader(tipo);
+        gl.shaderSource(s, codigo); gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { throw new Error(gl.getShaderInfoLog(s)); }
+        return s;
+    }
+
+    var prog = gl.createProgram();
+    gl.attachShader(prog, compilar(gl.VERTEX_SHADER, VS));
+    gl.attachShader(prog, compilar(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    var loc = {
+        pos: gl.getAttribLocation(prog, "aPos"),
+        nor: gl.getAttribLocation(prog, "aNor"),
+        modelo: gl.getUniformLocation(prog, "uModelo"),
+        proy: gl.getUniformLocation(prog, "uProyeccion"),
+        desp: gl.getUniformLocation(prog, "uDesplazamiento"),
+        color: gl.getUniformLocation(prog, "uColor"),
+        fondo: gl.getUniformLocation(prog, "uFondo"),
+        presencia: gl.getUniformLocation(prog, "uPresencia")
+    };
+
+    var mallas = [0, 1, 2].map(function (i) {
+        var m = mallaTubo(i);
+        var b = { pos: gl.createBuffer(), nor: gl.createBuffer(), idx: gl.createBuffer(), n: m.idx.length };
+        gl.bindBuffer(gl.ARRAY_BUFFER, b.pos); gl.bufferData(gl.ARRAY_BUFFER, m.pos, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, b.nor); gl.bufferData(gl.ARRAY_BUFFER, m.nor, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.idx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+        return b;
+    });
+
+    gl.enable(gl.DEPTH_TEST);
+
+    // ---------- Matrices (por columnas, como espera WebGL) ----------
+    function perspectiva(fov, aspecto, cerca, lejos) {
+        var f = 1 / Math.tan(fov / 2), r = 1 / (cerca - lejos);
+        return new Float32Array([f / aspecto, 0, 0, 0, 0, f, 0, 0, 0, 0, (cerca + lejos) * r, -1, 0, 0, 2 * cerca * lejos * r, 0]);
+    }
+
+    // Rotacion en Y, luego en X, y la escena alejada en -Z
+    function modelo(ax, ay, distancia) {
+        var cx = Math.cos(ax), sx = Math.sin(ax), cy = Math.cos(ay), sy = Math.sin(ay);
+        return new Float32Array([
+            cy, sx * sy, -cx * sy, 0,
+            0, cx, sx, 0,
+            sy, -sx * cy, cx * cy, 0,
+            0, 0, -distancia, 1
+        ]);
+    }
+
+    // ---------- Colores del tema ----------
+    function rgb(color) {
+        var m = (color || "").trim().match(/^#([0-9a-f]{6})$/i);
+        if (!m) { return [0.8, 0.8, 0.8]; }
+        var n = parseInt(m[1], 16);
+        return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    }
+
+    var portada = lienzo.closest(".portada") || document.documentElement;
+    function colores() {
+        var e = getComputedStyle(portada);
+        return {
+            anillos: [rgb(e.getPropertyValue("--anillo-0")), rgb(e.getPropertyValue("--anillo-1")), rgb(e.getPropertyValue("--anillo-2"))],
+            fondo: rgb(getComputedStyle(document.documentElement).getPropertyValue("--fondo"))
+        };
+    }
 
     // ---------- Estado ----------
-    var giro = { x: -0.45, y: 0.6 };
+    var giro = { x: 0.45, y: 0.6 };
     var velocidad = { x: 0, y: sinMovimiento ? 0 : 0.0035 };
     var arrastre = null;
     var inicio = performance.now();
-    var resaltado = -1;
-    var quitado = -1;
-    // Desplazamiento animado de cada anillo (0 = en su lugar)
+    var resaltado = -1, quitado = -1;
     var desp = [0, 0, 0], despMeta = [0, 0, 0];
-    var opac = [1, 1, 1], opacMeta = [1, 1, 1];
+    var pres = [1, 1, 1], presMeta = [1, 1, 1];
     var sacudida = 0;
-
-    function colores() {
-        var e = getComputedStyle(lienzo.closest(".portada") || document.documentElement);
-        return [
-            e.getPropertyValue("--anillo-0").trim() || "#ececea",
-            e.getPropertyValue("--anillo-1").trim() || "#e94bc9",
-            e.getPropertyValue("--anillo-2").trim() || "#9c9ca3"
-        ];
-    }
-
-    function rgb(color) {
-        var m = color.match(/^#([0-9a-f]{6})$/i);
-        if (!m) { return [200, 200, 200]; }
-        var n = parseInt(m[1], 16);
-        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-    }
-
-    function rotar(p, ax, ay) {
-        var x = p[0], y = p[1], z = p[2];
-        var cy = Math.cos(ay), sy = Math.sin(ay);
-        var x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
-        var cx = Math.cos(ax), sx = Math.sin(ax);
-        return [x1, y * cx - z1 * sx, y * sx + z1 * cx];
-    }
-
-    // a sobre b con opacidad t, como color CSS opaco
-    function mezclar(a, b, t) {
-        var r = Math.round(a[0] * t + b[0] * (1 - t));
-        var g = Math.round(a[1] * t + b[1] * (1 - t));
-        var z = Math.round(a[2] * t + b[2] * (1 - t));
-        return "rgb(" + r + "," + g + "," + z + ")";
-    }
 
     function suavizar(t) { return 1 - Math.pow(1 - t, 3); }
 
     // ---------- Tamano ----------
-    var ancho = 0, alto = 0, dpr = 1;
     function medir() {
         var r = lienzo.getBoundingClientRect();
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
-        ancho = r.width; alto = r.height;
-        lienzo.width = Math.round(ancho * dpr);
-        lienzo.height = Math.round(alto * dpr);
+        var dpr = Math.min(window.devicePixelRatio || 1, 2);
+        lienzo.width = Math.max(1, Math.round(r.width * dpr));
+        lienzo.height = Math.max(1, Math.round(r.height * dpr));
+        gl.viewport(0, 0, lienzo.width, lienzo.height);
     }
     if (window.ResizeObserver) { new ResizeObserver(medir).observe(lienzo); }
     window.addEventListener("resize", medir);
@@ -97,7 +203,8 @@
 
         for (var k = 0; k < 3; k++) {
             desp[k] += (despMeta[k] - desp[k]) * 0.08;
-            opac[k] += (opacMeta[k] - opac[k]) * 0.1;
+            var meta = presMeta[k] * (resaltado === -1 || resaltado === k ? 1 : 0.35);
+            pres[k] += (meta - pres[k]) * 0.15;
         }
 
         if (!arrastre) {
@@ -107,74 +214,29 @@
         }
         sacudida *= 0.92;
 
-        var cols = colores().map(rgb);
-        var fondo = rgb(getComputedStyle(document.documentElement).getPropertyValue("--fondo").trim());
-        var escala = Math.min(ancho, alto) * 0.36;
-        var cx = ancho / 2, cy = alto / 2;
-        var segmentos = [];
+        var col = colores();
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.uniformMatrix4fv(loc.proy, false, perspectiva(0.62, lienzo.width / lienzo.height, 0.1, 20));
+        gl.uniform3fv(loc.fondo, col.fondo);
 
         for (var i = 0; i < 3; i++) {
-            if (opac[i] < 0.02) { continue; }
-            var lejos = entrada * 2.4 + desp[i];
+            if (pres[i] < 0.02 && presMeta[i] === 0) { continue; }
             var bamboleo = Math.sin(ahora / 90 + i * 2) * sacudida * 0.25;
-            var prev = null;
-            for (var n = 0; n <= PASOS; n++) {
-                var p = punto(i, (n / PASOS) * Math.PI * 2);
-                p = [p[0] + EJES[i][0] * lejos, p[1] + EJES[i][1] * lejos, p[2] + EJES[i][2] * lejos];
-                p = rotar(p, giro.x + bamboleo, giro.y + entrada * 2.2);
-                var f = 3.4 / (3.4 + p[2]);
-                var q = [cx + p[0] * escala * f, cy + p[1] * escala * f, p[2], f];
-                if (prev) {
-                    segmentos.push({ a: prev, b: q, z: (prev[2] + q[2]) / 2, i: i });
-                }
-                prev = q;
-            }
-        }
+            gl.uniformMatrix4fv(loc.modelo, false, modelo(giro.x + bamboleo, giro.y + entrada * 2.2, 4.2));
+            var lejos = entrada * 2.4 + desp[i];
+            var e = NORMAL_PLANO[i];
+            gl.uniform3f(loc.desp, e[0] * lejos, e[1] * lejos, e[2] * lejos);
+            gl.uniform3fv(loc.color, col.anillos[i]);
+            gl.uniform1f(loc.presencia, Math.max(0, Math.min(1, pres[i])));
 
-        // Lo mas lejano primero: asi cada anillo tapa al que pasa por detras
-        segmentos.sort(function (s1, s2) { return s2.z - s1.z; });
-
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, ancho, alto);
-        // Extremos redondeados: el volumen va dentro del mismo trazo, asi que
-        // el solape entre segmentos vecinos no deja marcas
-        ctx.lineCap = "round";
-
-        for (var j = 0; j < segmentos.length; j++) {
-            var s = segmentos[j];
-            var c = cols[s.i];
-            var luz = 0.62 + 0.38 * Math.max(0, Math.min(1, (1.2 - s.z) / 2.4));
-            var alfa = opac[s.i] * (resaltado === -1 || resaltado === s.i ? 1 : 0.28);
-            var grosor = RADIO_TUBO * 2 * escala * (s.a[3] + s.b[3]) / 2;
-
-            // Colores opacos (mezclados con el fondo a mano): si fueran
-            // semitransparentes, los segmentos que se solapan dejarian marcas.
-            var base = [c[0] * luz, c[1] * luz, c[2] * luz];
-            var sombra = mezclar([base[0] * 0.55, base[1] * 0.55, base[2] * 0.55], fondo, alfa);
-            var cuerpo = mezclar(base, fondo, alfa);
-            var claro = mezclar([base[0] + (255 - base[0]) * 0.45, base[1] + (255 - base[1]) * 0.45,
-                base[2] + (255 - base[2]) * 0.45], fondo, alfa);
-
-            // Degradado a lo ancho del tubo, con el brillo del lado de la luz
-            // (arriba a la izquierda): da volumen sin dibujar lineas aparte.
-            var dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1];
-            var largo = Math.sqrt(dx * dx + dy * dy) || 1;
-            var nx = -dy / largo, ny = dx / largo;
-            var mx = (s.a[0] + s.b[0]) / 2, my = (s.a[1] + s.b[1]) / 2, m = grosor / 2;
-            // Posicion del brillo segun cuanto mira el borde hacia la luz:
-            // varia de forma continua, sin saltos de un lado al otro.
-            var haciaLuz = -(nx + ny) * 0.7071;
-            var p = 0.5 + 0.28 * haciaLuz;
-            var degradado = ctx.createLinearGradient(mx - nx * m, my - ny * m, mx + nx * m, my + ny * m);
-            degradado.addColorStop(0, sombra);
-            degradado.addColorStop(Math.max(0.04, p - 0.24), cuerpo);
-            degradado.addColorStop(p, claro);
-            degradado.addColorStop(Math.min(0.96, p + 0.2), cuerpo);
-            degradado.addColorStop(1, sombra);
-
-            ctx.strokeStyle = degradado;
-            ctx.lineWidth = grosor;
-            ctx.beginPath(); ctx.moveTo(s.a[0], s.a[1]); ctx.lineTo(s.b[0], s.b[1]); ctx.stroke();
+            var m = mallas[i];
+            gl.bindBuffer(gl.ARRAY_BUFFER, m.pos);
+            gl.enableVertexAttribArray(loc.pos); gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
+            gl.bindBuffer(gl.ARRAY_BUFFER, m.nor);
+            gl.enableVertexAttribArray(loc.nor); gl.vertexAttribPointer(loc.nor, 3, gl.FLOAT, false, 0, 0);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.idx);
+            gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0);
         }
 
         requestAnimationFrame(dibujar);
@@ -206,7 +268,7 @@
 
     function aplicarQuitado() {
         for (var k = 0; k < 3; k++) {
-            opacMeta[k] = k === quitado ? 0 : 1;
+            presMeta[k] = k === quitado ? 0 : 1;
             // Sin uno, los otros dos se alejan: ya nada los sostiene juntos
             despMeta[k] = quitado === -1 ? 0 : (k === quitado ? 3 : (k === (quitado + 1) % 3 ? 0.62 : -0.62));
         }
