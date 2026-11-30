@@ -5,7 +5,11 @@
     "use strict";
 
     var reloj = document.querySelector("[data-reloj]");
-    var restante = document.querySelector("[data-sesion-hasta]");
+    var restante = document.querySelector("[data-sesion-restante]");
+    // El servidor manda los segundos que quedan; la hora de cierre se calcula aquí
+    var hasta = restante
+        ? Date.now() + Number(restante.getAttribute("data-sesion-restante")) * 1000
+        : 0;
 
     function dosDigitos(n) {
         return n < 10 ? "0" + n : String(n);
@@ -22,7 +26,6 @@
         }
 
         if (restante) {
-            var hasta = Number(restante.getAttribute("data-sesion-hasta")) * 1000;
             var segundos = Math.max(0, Math.round((hasta - ahora.getTime()) / 1000));
             restante.textContent = segundos > 0
                 ? Math.floor(segundos / 60) + " min " + dosDigitos(segundos % 60) + " s"

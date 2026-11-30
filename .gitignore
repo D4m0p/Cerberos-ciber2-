@@ -12,3 +12,6 @@ __pycache__/
 # Editores y sistema
 .~lock.*
 .DS_Store
+
+# Capturas grandes de Wireshark: se entregan aparte
+docs/evidencias/fase6/wireshark/*.pcapng

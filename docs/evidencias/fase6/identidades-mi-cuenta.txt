@@ -1,0 +1,21 @@
+Prueba de punta a punta: «Mi cuenta» y panel de identidades (30-11-2026)
+Usuarios temporales prueba.zap (ROL_EMPLEADO), prueba.fase6 (ROL_AUDITOR) y prueba.admin (ROL_ADMIN), borrados al terminar.
+
+== Empleado (prueba.zap)
+  OK   ve su cuenta: rol, TOTP, sesiones y actividad
+  OK   su rol aparece como Empleado
+  OK   no ve el enlace Identidades
+  OK   si entra a /identidades a mano, la app responde 403
+  OK   el botón Registrar TOTP lo manda a Keycloak con kc_action=CONFIGURE_TOTP
+  OK   un valor de acción inventado se ignora
+== Auditor (prueba.fase6, registra su TOTP en el primer login)
+  OK   ve el panel en solo lectura
+  OK   no ve botones de acción
+  OK   si fuerza una acción, la API la rechaza (403)
+== Admin (prueba.admin)
+  OK   ve los botones de acción
+  OK   en su propia fila no hay botones (SF-07)
+  OK   pide un TOTP nuevo para prueba.zap
+  OK   la acción quedó en la auditoría
+  OK   si fuerza la acción sobre sí mismo, la API la rechaza (SF-07)
+  OK   un id inexistente no rompe la app

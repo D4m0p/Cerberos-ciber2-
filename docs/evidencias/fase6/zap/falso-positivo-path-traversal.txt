@@ -1,0 +1,6 @@
+Ticket 1119 de prueba.zap: HTTP 200
+'../../../../../../etc/passwd'     POST 302 | contenido de /etc/passwd en la respuesta: False | guardado y mostrado como texto: True
+'\\comentar'                       POST 302 | contenido de /etc/passwd en la respuesta: False | guardado y mostrado como texto: True
+'..\\..\\..\\windows\\win.ini'     POST 302 | contenido de /etc/passwd en la respuesta: False | guardado y mostrado como texto: True
+'/etc/passwd%00'                   POST 302 | contenido de /etc/passwd en la respuesta: False | guardado y mostrado como texto: True
+'file:///etc/passwd'               POST 302 | contenido de /etc/passwd en la respuesta: False | guardado y mostrado como texto: True

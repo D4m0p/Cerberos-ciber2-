@@ -170,10 +170,18 @@ def login():
         # Authlib genera el code_verifier
         # y el code_challenge mediante S256
 
+        # «Mi cuenta» puede pedir que Keycloak abra directamente la
+        # pantalla para registrar el TOTP (Application Initiated Action).
+        # Solo se acepta este valor; cualquier otro se ignora.
+        extra = {}
+        if request.args.get("accion") == "totp":
+            extra["kc_action"] = "CONFIGURE_TOTP"
+
         return oauth.keycloak.authorize_redirect(
             redirect_uri,
             state=state,
-            nonce=nonce
+            nonce=nonce,
+            **extra
         )
 
     except Exception as error:
@@ -432,7 +440,9 @@ def dashboard():
     return pagina(
         "dashboard.html",
         activo="panel",
-        estadisticas=estadisticas if isinstance(estadisticas, dict) else None
+        estadisticas=estadisticas if isinstance(estadisticas, dict) else None,
+        # Todos reportan fallas salvo el auditor, que solo lee (SF-03)
+        puede_reportar=bool(roles_usuario() - {"ROL_AUDITOR"})
     )
 # ==========================================
 # 11. RENOVACION DEL ACCESS TOKEN
@@ -864,10 +874,11 @@ def llamar_api(metodo, ruta, datos=None, params=None):
     return respuesta.status_code, cuerpo
 
 
-def mensaje_api(codigo, cuerpo, exito):
-    """Guarda un aviso para la siguiente pantalla segun la respuesta."""
+def mensaje_api(codigo, cuerpo, exito=None):
+    """Guarda un aviso para la siguiente pantalla segun la respuesta.
+    Sin texto de exito propio, se muestra el mensaje que devuelve la API."""
     if codigo is not None and codigo < 400:
-        flash(exito, "ok")
+        flash(exito or (cuerpo or {}).get("mensaje") or "Listo.", "ok")
     else:
         texto = (cuerpo or {}).get("message") or (cuerpo or {}).get("error") or "Error"
         flash(f"La API rechazó la operación (HTTP {codigo}): {texto}", "error")
@@ -883,12 +894,14 @@ def pagina(plantilla, **contexto):
         roles=roles,
         csrf_token=session["csrf_token"],
         realm=Config.KEYCLOAK_REALM,
-        session_until=session.get("session_until", 0),
+        # Segundos que le quedan a la sesión, no la fecha absoluta (ZAP 10096)
+        sesion_restante=max(0, int(session.get("session_until", 0) - time.time())),
         # Secciones visibles en la navegacion (la API decide de verdad)
         # Todos ven Tickets; Accesos sigue siendo solo para quien no es invitado
         nav_tickets=bool(roles),
         nav_mesa=bool(roles - {"ROL_INVITADO"}),
         nav_auditoria=bool(roles & {"ROL_ADMIN", "ROL_AUDITOR"}),
+        nav_identidades=bool(roles & {"ROL_ADMIN", "ROL_AUDITOR"}),
         **contexto
     )
 
@@ -1025,6 +1038,67 @@ def ticket_comentar(ticket_id):
     return redirect(url_for("ticket_detalle", ticket_id=ticket_id))
 
 
+# ---------- Mi cuenta ----------
+
+@app.route("/cuenta")
+@login_required
+def cuenta():
+    codigo, datos = llamar_api("GET", "/cuenta")
+
+    if codigo != 200:
+        return sin_sesion_o_error(codigo, datos)
+
+    return pagina("cuenta.html", activo="cuenta", cuenta=datos)
+
+
+@app.route("/cuenta/cerrar-otras-sesiones", methods=["POST"])
+@login_required
+def cuenta_cerrar_otras():
+    if not csrf_valido():
+        return "Solicitud no autorizada", 403
+
+    codigo, cuerpo = llamar_api("POST", "/cuenta/cerrar-otras-sesiones")
+    mensaje_api(codigo, cuerpo)
+
+    return redirect(url_for("cuenta"))
+
+
+# ---------- Panel de identidades (admin y auditor) ----------
+
+@app.route("/identidades")
+@login_required
+def identidades():
+    codigo, datos = llamar_api("GET", "/identidades")
+
+    if codigo != 200:
+        return sin_sesion_o_error(codigo, datos)
+
+    return pagina(
+        "identidades.html",
+        activo="identidades",
+        usuarios=datos["usuarios"],
+        eventos=datos["eventos"],
+        # Solo el admin ve los botones; la API vuelve a comprobarlo
+        puede_actuar="ROL_ADMIN" in roles_usuario(),
+        mi_sub=session["user"]["sub"]
+    )
+
+
+@app.route("/identidades/<user_id>/<accion>", methods=["POST"])
+@login_required
+def identidad_accion(user_id, accion):
+    if not csrf_valido():
+        return "Solicitud no autorizada", 403
+
+    if accion not in ("desbloquear", "reiniciar-totp"):
+        return "Acción no válida", 404
+
+    codigo, cuerpo = llamar_api("POST", f"/identidades/{user_id}/{accion}")
+    mensaje_api(codigo, cuerpo)
+
+    return redirect(url_for("identidades"))
+
+
 # ---------- Solicitudes de acceso ----------
 
 @app.route("/accesos")
@@ -1158,15 +1232,37 @@ def security_headers(response):
     # Restringir los recursos que puede
     # cargar la aplicacion
 
+    # form-action no hereda de default-src (hallazgo ZAP 10055): se limita a
+    # la propia app y a Keycloak, adonde redirige el cierre de sesión.
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "script-src 'self'; "
         "style-src 'self'; "
         "img-src 'self'; "
+        "connect-src 'self'; "
         "object-src 'none'; "
         "base-uri 'none'; "
+        f"form-action 'self' {Config.KEYCLOAK_URL}; "
         "frame-ancestors 'none'"
     )
+
+    # Fase 6 (OWASP ZAP): obligar HTTPS en visitas futuras (10035)
+    response.headers["Strict-Transport-Security"] = (
+        "max-age=31536000; includeSubDomains"
+    )
+
+    # Aislar la ventana y los recursos de otros sitios y apagar APIs
+    # del navegador que la aplicación no usa
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["Permissions-Policy"] = (
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+    )
+
+    # Las redirecciones no necesitan cuerpo; así la URL de Keycloak con
+    # state y nonce no se repite en el HTML (10044)
+    if 300 <= response.status_code < 400 and not response.direct_passthrough:
+        response.set_data(b"")
 
     return response
 # ==========================================
@@ -1183,6 +1279,12 @@ registrar_rutas(app)
 # ==========================================
 
 if __name__ == "__main__":
+
+    # No revelar el servidor ni su versión (ZAP 10036): Werkzeug escribe
+    # la cabecera Server por su cuenta, así que se cambia en el servidor.
+    from werkzeug.serving import WSGIRequestHandler
+    WSGIRequestHandler.server_version = "Cerberos"
+    WSGIRequestHandler.sys_version = ""
 
     # Ubicacion del certificado y clave privada
 

@@ -1,7 +1,8 @@
 from flask import Blueprint, request, jsonify, g
 
 from database import get_db
-from authorization import require_token
+import keycloak_admin as kca
+from authorization import require_token, GROUP_ROLE_MAP
 from config import (
     KEYCLOAK_ISSUER,
     KEYCLOAK_CLIENT_ID,
@@ -954,9 +955,164 @@ def consultar_config():
             "Quien aprueba no ejecuta",
             "Nadie ejecuta un acceso que pidió",
             "El auditor solo lee",
-            "Nadie atiende su propio ticket"
+            "Nadie atiende su propio ticket",
+            "El administrador no se desbloquea ni reinicia su propio TOTP"
         ]
     }), 200
+
+
+# --------------------------------------------------
+# MI CUENTA (todos los roles, solo lo propio)
+# --------------------------------------------------
+
+def _keycloak_caido():
+    return jsonify({
+        "error": "keycloak_unavailable",
+        "message": "No se pudo consultar Keycloak. Intente más tarde."
+    }), 503
+
+
+@api.route("/cuenta", methods=["GET"])
+@require_token
+def mi_cuenta():
+    if not tiene_scope("cuenta:leer_propios"):
+        return jsonify({"error": "insufficient_scope"}), 403
+    if not tiene_rol(*ROLES_CERBEROS):
+        return respuesta_prohibida()
+
+    # El id de Keycloak es el sub del token: nadie puede pedir otra cuenta
+    sub = g.principal["sub"]
+    if not kca.id_valido(sub):
+        return respuesta_prohibida()
+    try:
+        actual = g.principal.get("sid")
+        sesiones = kca.sesiones(sub)
+        for s in sesiones:
+            s["actual"] = s["id"] == actual
+        return jsonify({
+            "usuario": g.principal.get("preferred_username"),
+            "nombre": g.principal.get("name"),
+            "area": g.area,
+            "roles": sorted(r for r in g.roles if r.startswith("ROL_")),
+            "totp_activo": kca.tiene_totp(sub),
+            "acciones_pendientes": (kca.usuario(sub) or {}).get("requiredActions", []),
+            "sesiones": sesiones,
+            "eventos": kca.eventos(sub, maximo=10),
+        }), 200
+    except kca.KeycloakNoDisponible:
+        return _keycloak_caido()
+
+
+@api.route("/cuenta/cerrar-otras-sesiones", methods=["POST"])
+@require_token
+def cerrar_otras_sesiones():
+    if not tiene_scope("cuenta:escribir_propios"):
+        return jsonify({"error": "insufficient_scope"}), 403
+    if not tiene_rol(*ROLES_CERBEROS):
+        return respuesta_prohibida()
+
+    sub = g.principal["sub"]
+    actual = g.principal.get("sid")
+    if not kca.id_valido(sub):
+        return respuesta_prohibida()
+    try:
+        # Solo sesiones del propio usuario; la actual se conserva
+        otras = [s["id"] for s in kca.sesiones(sub) if s["id"] != actual]
+        for sid in otras:
+            kca.cerrar_sesion(sid)
+    except kca.KeycloakNoDisponible:
+        return _keycloak_caido()
+
+    registrar_auditoria("CERRAR_SESIONES", "CUENTA", None,
+                        detalle=f"{len(otras)} sesiones cerradas")
+    return jsonify({"mensaje": f"Se cerraron {len(otras)} sesiones.",
+                    "cerradas": len(otras)}), 200
+
+
+# --------------------------------------------------
+# PANEL DE IDENTIDADES (admin y auditor leen; solo el admin actúa)
+# --------------------------------------------------
+
+ROLES_LEEN_IDENTIDADES = ("ROL_ADMIN", "ROL_AUDITOR")
+# Roles que exigen TOTP (keycloak/configurar-realm.sh, ROLES_MFA)
+ROLES_MFA = {"ROL_ADMIN", "ROL_AUDITOR", "ROL_JEFE_AREA"}
+
+
+@api.route("/identidades", methods=["GET"])
+@require_token
+def listar_identidades():
+    if not tiene_rol(*ROLES_LEEN_IDENTIDADES):
+        return respuesta_prohibida()
+    if not tiene_scope("identidades:leer"):
+        return jsonify({"error": "insufficient_scope"}), 403
+    try:
+        filas = []
+        for u in kca.personas():
+            grupos = kca.grupos(u["id"])
+            roles = sorted({GROUP_ROLE_MAP[gr] for gr in grupos if gr in GROUP_ROLE_MAP})
+            totp = kca.tiene_totp(u["id"])
+            filas.append({
+                "id": u["id"],
+                "usuario": u["username"],
+                "nombre": " ".join(x for x in (u.get("firstName"), u.get("lastName")) if x),
+                "area": ((u.get("attributes") or {}).get("area") or [None])[0],
+                "grupos": grupos,
+                "roles": roles,
+                "habilitado": u.get("enabled", False),
+                "totp_activo": totp,
+                "totp_obligatorio": bool(ROLES_MFA.intersection(roles)),
+                "acciones_pendientes": u.get("requiredActions") or [],
+                **kca.bloqueo(u["id"]),
+            })
+        eventos = kca.eventos(maximo=30)
+    except kca.KeycloakNoDisponible:
+        return _keycloak_caido()
+
+    registrar_auditoria("CONSULTAR", "IDENTIDADES")
+    return jsonify({"usuarios": sorted(filas, key=lambda f: f["usuario"]),
+                    "eventos": eventos}), 200
+
+
+def _accion_identidad(user_id, accion, funcion, descripcion):
+    if not tiene_rol("ROL_ADMIN"):
+        return respuesta_prohibida()
+    if not tiene_scope("identidades:admin"):
+        return jsonify({"error": "insufficient_scope"}), 403
+    if not kca.id_valido(user_id):
+        return jsonify({"error": "not_found"}), 404
+    # SF-07: el administrador no se aplica acciones a sí mismo
+    if user_id == g.principal.get("sub"):
+        return jsonify({
+            "error": "self_action_forbidden",
+            "message": "No puede aplicarse esta acción a su propia cuenta."
+        }), 403
+    try:
+        objetivo = kca.usuario(user_id)
+        # Solo personas del directorio: nunca cuentas de servicio
+        if not objetivo or not objetivo.get("federationLink") \
+                or objetivo.get("serviceAccountClientId"):
+            return jsonify({"error": "not_found"}), 404
+        funcion(user_id)
+    except kca.KeycloakNoDisponible:
+        return _keycloak_caido()
+
+    registrar_auditoria(accion, "IDENTIDAD", None,
+                        detalle=f"usuario={objetivo['username']}")
+    return jsonify({"mensaje": f"{descripcion}: {objetivo['username']}."}), 200
+
+
+@api.route("/identidades/<user_id>/desbloquear", methods=["POST"])
+@require_token
+def desbloquear_identidad(user_id):
+    return _accion_identidad(user_id, "DESBLOQUEAR", kca.desbloquear,
+                             "Cuenta desbloqueada")
+
+
+@api.route("/identidades/<user_id>/reiniciar-totp", methods=["POST"])
+@require_token
+def reiniciar_totp_identidad(user_id):
+    return _accion_identidad(user_id, "REINICIAR_TOTP", kca.reiniciar_totp,
+                             "Deberá registrar un TOTP nuevo al entrar")
 
 
 # --------------------------------------------------

@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block titulo %}Identidades{% endblock %}
+{% block contenido %}
+{%- set EVENTOS = {
+    "LOGIN": "Inicio de sesión",
+    "LOGIN_ERROR": "Intento fallido",
+    "LOGOUT": "Cierre de sesión",
+    "UPDATE_TOTP": "Registró TOTP",
+    "REMOVE_TOTP": "Se quitó el TOTP",
+    "USER_DISABLED_BY_TEMPORARY_LOCKOUT": "Cuenta bloqueada por intentos"
+} -%}
+{%- set bloqueados = usuarios | selectattr('bloqueado') | list -%}
+{%- set sin_totp = usuarios | selectattr('totp_obligatorio') | rejectattr('totp_activo') | list -%}
+<section class="tarjeta">
+    <div class="encabezado">
+        <h1>Identidades</h1>
+        <p>{{ 'Puede desbloquear cuentas y pedir un TOTP nuevo' if puede_actuar else 'Solo lectura' }}</p>
+    </div>
+    <div class="cifras">
+        <div class="cifra"><strong>{{ usuarios | length }}</strong><span>Personas en el directorio</span></div>
+        <div class="cifra"><strong>{{ bloqueados | length }}</strong><span>Cuentas bloqueadas ahora</span></div>
+        <div class="cifra"><strong>{{ sin_totp | length }}</strong><span>Con TOTP obligatorio sin registrar</span></div>
+    </div>
+    <p class="rotulo">Las personas, sus grupos y sus contraseñas viven en el directorio (Samba). Para cambiar el rol de alguien se cambia su grupo allí; Keycloak lo refleja en el siguiente inicio de sesión.</p>
+</section>
+
+<section class="tarjeta">
+    <div class="tabla-contenedor">
+        <table>
+            <tr><th>Usuario</th><th>Rol</th><th>Área</th><th>2 pasos</th><th>Estado</th>{% if puede_actuar %}<th>Acciones</th>{% endif %}</tr>
+            {% for u in usuarios %}
+            <tr class="{{ 'fila--denegada' if u.bloqueado }}">
+                <td><strong>{{ u.usuario }}</strong><br><small class="texto-gris">{{ u.nombre }}</small></td>
+                <td>{% for r in u.roles %}<span class="etiqueta">{{ r | replace('ROL_', '') | replace('_', ' ') | lower | capitalize }}</span> {% endfor %}<br><small class="texto-gris">{{ u.grupos | join(', ') }}</small></td>
+                <td>{{ u.area or '—' }}</td>
+                <td>
+                    {% if u.totp_activo %}Activo
+                    {% elif u.totp_obligatorio %}<strong>Pendiente</strong> (obligatorio)
+                    {% else %}<span class="texto-gris">No registrado</span>{% endif %}
+                </td>
+                <td>
+                    {% if not u.habilitado %}Deshabilitada
+                    {% elif u.bloqueado %}<strong>Bloqueada</strong> ({{ u.fallos }} fallos)
+                    {% else %}Activa{% if u.fallos %} <small class="texto-gris">({{ u.fallos }} fallos)</small>{% endif %}{% endif %}
+                </td>
+                {% if puede_actuar %}
+                <td>
+                    {% if u.id == mi_sub %}
+                    <small class="texto-gris">Su propia cuenta</small>
+                    {% else %}
+                    <div class="acciones">
+                        {% if u.bloqueado or u.fallos %}
+                        <form action="{{ url_for('identidad_accion', user_id=u.id, accion='desbloquear') }}" method="POST" data-confirmar="¿Desbloquear a {{ u.usuario }}?">
+                            {{ ui.csrf() }}<button class="boton boton--chico" type="submit">Desbloquear</button>
+                        </form>
+                        {% endif %}
+                        <form action="{{ url_for('identidad_accion', user_id=u.id, accion='reiniciar-totp') }}" method="POST" data-confirmar="{{ u.usuario }} tendrá que registrar un TOTP nuevo al entrar. ¿Continuar?">
+                            {{ ui.csrf() }}<button class="boton boton--chico" type="submit">Pedir TOTP nuevo</button>
+                        </form>
+                    </div>
+                    {% endif %}
+                </td>
+                {% endif %}
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+</section>
+
+<section class="tarjeta">
+    <div class="encabezado">
+        <h2>Inicios de sesión recientes</h2>
+    </div>
+    <div class="tabla-contenedor">
+        <table>
+            <tr><th class="corto">Fecha</th><th>Usuario</th><th>Qué pasó</th><th>Dirección IP</th></tr>
+            {% for e in eventos %}
+            <tr class="{{ 'fila--denegada' if e.error }}">
+                <td class="corto">{{ e.fecha }}</td>
+                <td>{{ e.usuario or '—' }}</td>
+                <td>{{ EVENTOS.get(e.tipo, e.tipo) }}{% if e.error %} <small class="texto-gris">({{ e.error | replace('_', ' ') }})</small>{% endif %}</td>
+                <td>{{ e.ip }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="texto-gris">Sin eventos.</td></tr>
+            {% endfor %}
+        </table>
+    </div>
+</section>
+{% endblock %}

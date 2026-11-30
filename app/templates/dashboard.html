@@ -25,11 +25,13 @@
 
 <section class="tarjeta">
     <div class="lista">
-        {% if 'ROL_EMPLEADO' in roles %}
+        {% if puede_reportar %}
         <a class="item" href="{{ url_for('tickets') }}">
             <div class="item__numero">+</div>
             <div><p class="item__titulo">Reportar una falla</p><p class="item__texto">Abra un ticket y siga su estado hasta que TI lo resuelva.</p></div>
         </a>
+        {% endif %}
+        {% if 'ROL_EMPLEADO' in roles %}
         <a class="item" href="{{ url_for('accesos') }}">
             <div class="item__numero">+</div>
             <div><p class="item__titulo">Pedir un acceso</p><p class="item__texto">Su jefe de área lo aprueba y un técnico lo otorga.</p></div>

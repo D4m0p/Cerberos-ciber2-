@@ -1,0 +1,24 @@
+Fase 6 — pruebas de tokens (2026-11-30 09:03)
+Usuario temporal: prueba.fase6 (GRP_AUD_AUDITOR), creado solo para estas pruebas y borrado al terminar
+
+== CP-01: inicio de sesión OIDC (Authorization Code + PKCE) con MFA
+  Primer login: contraseña aceptada -> TOTP registrado (requerido para ROL_AUDITOR)
+  Segundo login: contraseña aceptada -> código TOTP aceptado
+  access token: eyJhbGciOiJS…[redactado]…B2JkzQ
+  roles en el token: ['ROL_AUDITOR']
+  aud=['cerberos-api', 'account'] azp=cli-cerberos-dev vida del token=300 s
+  GET /api/tickets con el token -> HTTP 200 (esperado 200)
+
+== CP-04: token con firma o contenido alterado
+  Firma alterada              -> HTTP 401 (esperado 401)
+  Rol cambiado a ROL_ADMIN    -> HTTP 401 (esperado 401)
+  alg=none sin firma          -> HTTP 401 (esperado 401)
+  Sin token                   -> HTTP 401 (esperado 401)
+
+== Rotación del refresh token (guía 7.2)
+  1.er uso del refresh token  -> HTTP 200, entrega uno nuevo: True
+  2.º uso del MISMO refresh   -> HTTP 400 invalid_grant (esperado 400 invalid_grant)
+
+== CP-03: access token expirado
+  El token vence a las 09:08:43; se espera 304 s
+  GET /api/tickets con el token vencido -> HTTP 401 (esperado 401)

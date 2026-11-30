@@ -78,6 +78,12 @@ declare -A SCOPES=(
   ["config:admin"]="ROL_ADMIN"
   ["estadisticas:leer"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO"
   ["estadisticas:publicas"]="ROL_INVITADO"
+  # Mi cuenta: cada uno ve y gestiona solo lo suyo
+  ["cuenta:leer_propios"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
+  ["cuenta:escribir_propios"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
+  # Panel de identidades: el auditor solo lee; acciones solo el admin
+  ["identidades:leer"]="ROL_ADMIN ROL_AUDITOR"
+  ["identidades:admin"]="ROL_ADMIN"
 )
 for s in $(printf '%s\n' "${!SCOPES[@]}" | sort); do
   sid=$(kc get client-scopes -r "$REALM" --fields id,name --format csv --noquotes | awk -F, -v n="$s" '$2==n{print $1}')
@@ -173,11 +179,39 @@ echo "flujo de navegador: $FLUJO"
 
 # 6. El directorio es la única fuente de usuarios: no debe haber usuarios locales
 paso "Usuarios locales (sin federación)"
-kc get users -r "$REALM" --fields id,username,federationLink -q max=500 | python3 -c '
+kc get users -r "$REALM" -q max=500 | python3 -c '
 import json,sys
 for u in json.load(sys.stdin):
-    if not u.get("federationLink"): print(u["id"], u["username"])' | while read -r id u; do
+    # Las cuentas de servicio de los clientes no son personas: se conservan
+    if not u.get("federationLink") and not u.get("serviceAccountClientId"):
+        print(u["id"], u["username"])' | while read -r id u; do
   kc delete "users/$id" -r "$REALM"; echo "eliminado usuario local: $u"
 done
+
+# 7. Cuenta de servicio para «Mi cuenta» y el panel de identidades de la app.
+#    Solo client credentials; ningún usuario inicia sesión con este cliente.
+#    Roles mínimos: ver usuarios, ver eventos y gestionar usuarios (desbloquear
+#    cuentas y pedir un TOTP nuevo). La API de Cerberos limita qué acciones
+#    usa y quién puede pedirlas (scopes identidades:* y SF-07).
+GESTION=cli-cerberosgestion-dev
+paso "Cuenta de servicio $GESTION"
+GID=$(kc get clients -r "$REALM" -q clientId="$GESTION" --fields id --format csv --noquotes)
+if [ -z "$GID" ]; then
+  kc create clients -r "$REALM" -s clientId="$GESTION" -s enabled=true -s publicClient=false \
+    -s serviceAccountsEnabled=true -s standardFlowEnabled=false -s implicitFlowEnabled=false \
+    -s directAccessGrantsEnabled=false -s 'description=Cuenta de servicio de la app Cerberos (Mi cuenta y panel de identidades)' >/dev/null
+  GID=$(kc get clients -r "$REALM" -q clientId="$GESTION" --fields id --format csv --noquotes)
+  echo "creado el cliente $GESTION"
+fi
+SA=$(kc get "clients/$GID/service-account-user" -r "$REALM" --fields username --format csv --noquotes)
+kc add-roles -r "$REALM" --uusername "$SA" --cclientid realm-management \
+  --rolename view-users --rolename view-events --rolename manage-users
+# Keycloak 26.8+ exige que el token traiga la audiencia de la API de
+# administración, que agrega el client scope kc-admin-api
+SID_ADMIN_API=$(kc get client-scopes -r "$REALM" --fields id,name --format csv --noquotes | awk -F, '$2=="kc-admin-api"{print $1}')
+[ -n "$SID_ADMIN_API" ] && kc update "clients/$GID/default-client-scopes/$SID_ADMIN_API" -r "$REALM"
+echo "roles de $SA: view-users, view-events, manage-users (realm-management)"
+echo "El secreto va en app/.env como KEYCLOAK_GESTION_SECRET:"
+echo "  kcadm.sh get clients/$GID/client-secret -r $REALM"
 
 paso "Listo"

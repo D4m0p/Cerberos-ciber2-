@@ -68,6 +68,10 @@
                 {% if nav_auditoria %}
                 <a class="pildora {{ 'pildora--activa' if activo == 'auditoria' }}" href="{{ url_for('auditoria') }}">Auditoría</a>
                 {% endif %}
+                {% if nav_identidades %}
+                <a class="pildora {{ 'pildora--activa' if activo == 'identidades' }}" href="{{ url_for('identidades') }}">Identidades</a>
+                {% endif %}
+                <a class="pildora {{ 'pildora--activa' if activo == 'cuenta' }}" href="{{ url_for('cuenta') }}">Mi cuenta</a>
             </div>
         </nav>
 
@@ -102,7 +106,7 @@
                 <li><span>Ingreso</span><span>Keycloak con PKCE S256</span><span>OIDC</span></li>
                 <li><span>ID token</span><span>Firma, emisor, audiencia y nonce</span><span>validado</span></li>
                 <li><span>Directorio</span><span>cerberos.lab por LDAPS</span><span>Samba</span></li>
-                <li><span>Sesión</span><span>Se cierra en <span data-sesion-hasta="{{ session_until | int }}">30 min</span></span><span>servidor</span></li>
+                <li><span>Sesión</span><span>Se cierra en <span data-sesion-restante="{{ sesion_restante }}">30 min</span></span><span>servidor</span></li>
             </ul>
         </section>
 

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block titulo %}Mi cuenta{% endblock %}
+{% block contenido %}
+{%- set EVENTOS = {
+    "LOGIN": "Inicio de sesión",
+    "LOGIN_ERROR": "Intento fallido",
+    "LOGOUT": "Cierre de sesión",
+    "UPDATE_TOTP": "Registró su código de 2 pasos",
+    "REMOVE_TOTP": "Se quitó su código de 2 pasos",
+    "USER_DISABLED_BY_TEMPORARY_LOCKOUT": "Cuenta bloqueada 15 min por intentos fallidos"
+} -%}
+<section class="tarjeta">
+    <div class="encabezado">
+        <h1>Mi cuenta</h1>
+        <p>{{ cuenta.usuario }}{% if cuenta.area %} · Área {{ cuenta.area }}{% endif %}</p>
+    </div>
+    <div class="cifras">
+        <div class="cifra">
+            <strong>{{ cuenta.roles | map('replace', 'ROL_', '') | map('replace', '_', ' ') | map('lower') | join(', ') | capitalize }}</strong>
+            <span>Su rol (viene de su grupo en el directorio)</span>
+        </div>
+        <div class="cifra">
+            <strong>{{ 'Activo' if cuenta.totp_activo else 'Sin registrar' }}</strong>
+            <span>Código de 2 pasos (TOTP)</span>
+        </div>
+        <div class="cifra">
+            <strong>{{ cuenta.sesiones | length }}</strong>
+            <span>Sesiones abiertas</span>
+        </div>
+    </div>
+    <p class="rotulo">Su contraseña la administra el directorio de la empresa. Cerberos nunca la ve: el inicio de sesión ocurre siempre en Keycloak.</p>
+</section>
+
+<section class="tarjeta">
+    <div class="encabezado">
+        <h2>Código de 2 pasos</h2>
+    </div>
+    {% if 'CONFIGURE_TOTP' in cuenta.acciones_pendientes %}
+    <p>Tiene pendiente registrar su código de 2 pasos. Se lo pedirá Keycloak la próxima vez que entre, o puede hacerlo ahora.</p>
+    {% elif cuenta.totp_activo %}
+    <p>Su cuenta pide un código de la aplicación de su celular al entrar. Si cambió de celular, vuelva a registrarlo.</p>
+    {% else %}
+    <p>Su cuenta no tiene código de 2 pasos. Registrarlo protege su cuenta aunque alguien conozca su contraseña.</p>
+    {% endif %}
+    <div class="acciones">
+        <a class="boton boton--acento" href="{{ url_for('login', accion='totp') }}">{{ 'Registrar de nuevo' if cuenta.totp_activo else 'Registrar ahora' }}</a>
+    </div>
+    <p class="rotulo">El botón lo lleva a Keycloak, que le muestra el código QR. Al terminar vuelve aquí.</p>
+</section>
+
+<section class="tarjeta">
+    <div class="encabezado">
+        <h2>Sesiones abiertas</h2>
+        {% if cuenta.sesiones | length > 1 %}
+        <form action="{{ url_for('cuenta_cerrar_otras') }}" method="POST" data-confirmar="¿Cerrar todas sus otras sesiones?">
+            {{ ui.csrf() }}
+            <button class="boton" type="submit">Cerrar las demás</button>
+        </form>
+        {% endif %}
+    </div>
+    <div class="tabla-contenedor">
+        <table>
+            <tr><th>Dirección IP</th><th>Inició</th><th>Último uso</th><th></th></tr>
+            {% for s in cuenta.sesiones %}
+            <tr>
+                <td>{{ s.ip }}</td>
+                <td class="corto">{{ s.inicio }}</td>
+                <td class="corto">{{ s.ultimo_acceso }}</td>
+                <td>{% if s.actual %}<span class="etiqueta">Esta sesión</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+    <p class="rotulo">Si ve una sesión que no reconoce, ciérrela y avise a TI.</p>
+</section>
+
+<section class="tarjeta">
+    <div class="encabezado">
+        <h2>Actividad reciente</h2>
+    </div>
+    <div class="tabla-contenedor">
+        <table>
+            <tr><th class="corto">Fecha</th><th>Qué pasó</th><th>Dirección IP</th></tr>
+            {% for e in cuenta.eventos %}
+            <tr class="{{ 'fila--denegada' if e.error }}">
+                <td class="corto">{{ e.fecha }}</td>
+                <td>{{ EVENTOS.get(e.tipo, e.tipo) }}</td>
+                <td>{{ e.ip }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="texto-gris">Sin actividad registrada.</td></tr>
+            {% endfor %}
+        </table>
+    </div>
+</section>
+{% endblock %}

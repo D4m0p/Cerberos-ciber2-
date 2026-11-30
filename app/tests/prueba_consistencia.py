@@ -32,7 +32,7 @@ RE_ROL = re.compile(r"^ROL_[A-Z_]+$")
 RE_CLIENTE = re.compile(r"^cli-[a-z0-9]+-(dev|qa|prod)$")
 RE_SCOPE = re.compile(r"^[a-z]+:[a-z]+(?:_propios|_publicas)?$")
 ACCIONES = {"leer", "escribir", "borrar", "admin", "crear", "aprobar",
-            "publicas", "leer_propios"}
+            "publicas", "leer_propios", "escribir_propios"}
 
 
 def scopes_keycloak():
@@ -113,6 +113,9 @@ class Nomenclatura(unittest.TestCase):
                 self.assertLessEqual(len(nombre), 20)
 
     def test_cliente_oidc(self):
+        gestion = re.search(r"^GESTION=(\S+)", REALM_SH, re.M).group(1)
+        self.assertRegex(gestion, RE_CLIENTE)
+        self.assertIn(f"KEYCLOAK_GESTION_CLIENT_ID={gestion}", ENV_EJEMPLO)
         cliente = re.search(r"^CLIENTE=(\S+)", REALM_SH, re.M).group(1)
         self.assertRegex(cliente, RE_CLIENTE)
         self.assertIn(f"KEYCLOAK_CLIENT_ID={cliente}", ENV_EJEMPLO)

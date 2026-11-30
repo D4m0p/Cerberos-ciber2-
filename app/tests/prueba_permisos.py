@@ -28,28 +28,35 @@ from flask import Flask  # noqa: E402
 
 # Scopes que Keycloak entrega a cada rol (keycloak/configurar-realm.sh)
 T = "tickets:crear tickets:leer tickets:escribir comentarios:escribir"
+C = "cuenta:leer_propios cuenta:escribir_propios"
 SCOPES = {
-    "ROL_ADMIN": f"{T} accesos:leer auditoria:leer config:admin estadisticas:leer",
-    "ROL_TECNICO": f"{T} accesos:leer accesos:escribir estadisticas:leer",
-    "ROL_SUPERVISOR": f"{T} accesos:leer estadisticas:leer",
-    "ROL_JEFE_AREA": f"{T} accesos:leer accesos:aprobar estadisticas:leer",
-    "ROL_AUDITOR": "tickets:leer accesos:leer auditoria:leer estadisticas:leer",
-    "ROL_EMPLEADO": f"{T} accesos:crear accesos:leer_propios estadisticas:leer",
-    "ROL_INVITADO": f"{T} estadisticas:publicas",
+    "ROL_ADMIN": f"{T} {C} accesos:leer auditoria:leer config:admin estadisticas:leer "
+                 "identidades:leer identidades:admin",
+    "ROL_TECNICO": f"{T} {C} accesos:leer accesos:escribir estadisticas:leer",
+    "ROL_SUPERVISOR": f"{T} {C} accesos:leer estadisticas:leer",
+    "ROL_JEFE_AREA": f"{T} {C} accesos:leer accesos:aprobar estadisticas:leer",
+    "ROL_AUDITOR": f"tickets:leer {C} accesos:leer auditoria:leer estadisticas:leer "
+                   "identidades:leer",
+    "ROL_EMPLEADO": f"{T} {C} accesos:crear accesos:leer_propios estadisticas:leer",
+    "ROL_INVITADO": f"{T} {C} estadisticas:publicas",
 }
 
 # usuario: (sub, rol, area)
+def _uuid(n):
+    return f"00000000-0000-4000-8000-{n:012d}"
+
+
 USUARIOS = {
-    "admin": ("sub-admin", "ROL_ADMIN", "TI"),
-    "tecnico": ("sub-tec", "ROL_TECNICO", "TI"),
-    "tecnico2": ("sub-tec2", "ROL_TECNICO", "TI"),
-    "supervisor": ("sub-sup", "ROL_SUPERVISOR", "TI"),
-    "jefe_rrhh": ("sub-jefe-rrhh", "ROL_JEFE_AREA", "RRHH"),
-    "jefe_fin": ("sub-jefe-fin", "ROL_JEFE_AREA", "FIN"),
-    "auditor": ("sub-aud", "ROL_AUDITOR", "AUD"),
-    "empleado_rrhh": ("sub-emp-rrhh", "ROL_EMPLEADO", "RRHH"),
-    "empleado_fin": ("sub-emp-fin", "ROL_EMPLEADO", "FIN"),
-    "invitado": ("sub-inv", "ROL_INVITADO", "GEN"),
+    "admin": (_uuid(1), "ROL_ADMIN", "TI"),
+    "tecnico": (_uuid(2), "ROL_TECNICO", "TI"),
+    "tecnico2": (_uuid(3), "ROL_TECNICO", "TI"),
+    "supervisor": (_uuid(4), "ROL_SUPERVISOR", "TI"),
+    "jefe_rrhh": (_uuid(5), "ROL_JEFE_AREA", "RRHH"),
+    "jefe_fin": (_uuid(6), "ROL_JEFE_AREA", "FIN"),
+    "auditor": (_uuid(7), "ROL_AUDITOR", "AUD"),
+    "empleado_rrhh": (_uuid(8), "ROL_EMPLEADO", "RRHH"),
+    "empleado_fin": (_uuid(9), "ROL_EMPLEADO", "FIN"),
+    "invitado": (_uuid(10), "ROL_INVITADO", "GEN"),
 }
 
 _claims = {}
@@ -279,6 +286,104 @@ class AuditoriaEstadisticasConfig(Base):
                     scopes="estadisticas:leer")
         self.estado("get", "/api/estadisticas", "empleado_rrhh", 403,
                     scopes="estadisticas:publicas")
+
+
+class KeycloakSimulado:
+    """Reemplaza keycloak_admin: registra qué acciones se pidieron."""
+    def __init__(self):
+        self.acciones = []
+        self.sesiones_de = {}
+
+    def instalar(self):
+        k = api_mod.kca
+        self._original = {n: getattr(k, n) for n in (
+            "sesiones", "tiene_totp", "usuario", "eventos", "personas", "grupos",
+            "bloqueo", "cerrar_sesion", "desbloquear", "reiniciar_totp")}
+        k.sesiones = lambda uid: [dict(s) for s in self.sesiones_de.get(uid, [])]
+        k.tiene_totp = lambda uid: True
+        k.usuario = lambda uid: ({"id": uid, "username": "persona", "federationLink": "ldap",
+                                  "requiredActions": []}
+                                 if uid != SERVICIO else
+                                 {"id": uid, "username": "svc", "serviceAccountClientId": "x"})
+        k.eventos = lambda uid=None, maximo=15: []
+        k.personas = lambda: [{"id": USUARIOS["empleado_rrhh"][0], "username": "empleado_rrhh",
+                               "federationLink": "ldap", "enabled": True}]
+        k.grupos = lambda uid: ["GRP_RRHH_EMPLEADO"]
+        k.bloqueo = lambda uid: {"bloqueado": True, "fallos": 5}
+        k.cerrar_sesion = lambda sid: self.acciones.append(("cerrar", sid))
+        k.desbloquear = lambda uid: self.acciones.append(("desbloquear", uid))
+        k.reiniciar_totp = lambda uid: self.acciones.append(("totp", uid))
+
+    def quitar(self):
+        for n, f in self._original.items():
+            setattr(api_mod.kca, n, f)
+
+
+SERVICIO = _uuid(999)
+
+
+class CuentaEIdentidades(Base):
+    def setUp(self):
+        self.kc = KeycloakSimulado()
+        self.kc.instalar()
+
+    def tearDown(self):
+        self.kc.quitar()
+
+    def test_todos_ven_su_cuenta(self):
+        for u in USUARIOS:
+            with self.subTest(usuario=u):
+                r = self.estado("get", "/api/cuenta", u, 200)
+                self.assertEqual(r.get_json()["usuario"], u)
+
+    def test_cerrar_otras_sesiones_solo_las_propias_y_no_la_actual(self):
+        sub = USUARIOS["empleado_rrhh"][0]
+        self.kc.sesiones_de[sub] = [{"id": "actual"}, {"id": "vieja"}]
+        _claims_sid = {"sid": "actual"}
+        self.como("empleado_rrhh")
+        _claims.update(_claims_sid)
+        r = self.c.post("/api/cuenta/cerrar-otras-sesiones", headers=H)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.kc.acciones, [("cerrar", "vieja")])
+
+    def test_panel_solo_admin_y_auditor(self):
+        for u in USUARIOS:
+            esperado = 200 if USUARIOS[u][1] in ("ROL_ADMIN", "ROL_AUDITOR") else 403
+            with self.subTest(usuario=u):
+                self.estado("get", "/api/identidades", u, esperado)
+
+    def test_acciones_solo_admin(self):
+        objetivo = USUARIOS["empleado_rrhh"][0]
+        for u in USUARIOS:
+            if USUARIOS[u][1] == "ROL_ADMIN":
+                continue
+            with self.subTest(usuario=u):
+                self.estado("post", f"/api/identidades/{objetivo}/desbloquear", u, 403)
+                self.estado("post", f"/api/identidades/{objetivo}/reiniciar-totp", u, 403)
+        self.assertEqual(self.kc.acciones, [])
+        self.estado("post", f"/api/identidades/{objetivo}/desbloquear", "admin", 200)
+        self.estado("post", f"/api/identidades/{objetivo}/reiniciar-totp", "admin", 200)
+        self.assertEqual(self.kc.acciones, [("desbloquear", objetivo), ("totp", objetivo)])
+
+    def test_auditor_lee_pero_no_actua_aunque_tenga_scope(self):
+        objetivo = USUARIOS["empleado_rrhh"][0]
+        self.estado("post", f"/api/identidades/{objetivo}/desbloquear", "auditor", 403,
+                    scopes=SCOPES["ROL_AUDITOR"] + " identidades:admin")
+        self.assertEqual(self.kc.acciones, [])
+
+    def test_sf07_admin_no_actua_sobre_si_mismo(self):
+        propio = USUARIOS["admin"][0]
+        self.estado("post", f"/api/identidades/{propio}/desbloquear", "admin", 403)
+        self.estado("post", f"/api/identidades/{propio}/reiniciar-totp", "admin", 403)
+        self.assertEqual(self.kc.acciones, [])
+
+    def test_no_se_actua_sobre_cuentas_de_servicio_ni_ids_raros(self):
+        self.estado("post", f"/api/identidades/{SERVICIO}/reiniciar-totp", "admin", 404)
+        for raro in ("..%2Fusers", "abc", "00000000-0000-4000-8000-00000000000Z"):
+            with self.subTest(id=raro):
+                r = self.c.post(f"/api/identidades/{raro}/desbloquear", headers=H)
+                self.assertIn(r.status_code, (403, 404))
+        self.assertEqual(self.kc.acciones, [])
 
 
 if __name__ == "__main__":

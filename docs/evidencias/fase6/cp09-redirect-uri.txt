@@ -1,0 +1,8 @@
+CP-09 — redirect_uri no registrada (30-11-2026)
+Cliente cli-cerberos-dev; redirect_uri registrada: https://localhost:5443/callback (coincidencia exacta)
+
+https://localhost:5443/callback               -> HTTP 200  Sign in to Cerberos - Mesa de ayuda TI (pantalla de login: aceptada)
+https://atacante.example/callback             -> HTTP 400  "Invalid parameter: redirect_uri" (rechazada, no emite código)
+https://localhost:5443/callback/../robar      -> HTTP 400  "Invalid parameter: redirect_uri" (rechazada, no emite código)
+https://localhost:5443/callbackX              -> HTTP 400  "Invalid parameter: redirect_uri" (rechazada, no emite código)
+http://localhost:5443/callback                -> HTTP 400  "Invalid parameter: redirect_uri" (rechazada, no emite código)

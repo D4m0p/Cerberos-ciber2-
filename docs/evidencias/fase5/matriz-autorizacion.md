@@ -41,6 +41,10 @@
 | estadisticas:leer | Consultar estadísticas según rol |
 | estadisticas:publicas | Consultar estadísticas agregadas públicas (solo ROL_INVITADO) |
 | config:admin | Consultar la configuración de seguridad (solo ROL_ADMIN) |
+| cuenta:leer_propios | Ver la propia cuenta: rol, TOTP, sesiones y actividad (todos los roles) |
+| cuenta:escribir_propios | Cerrar las otras sesiones propias (todos los roles) |
+| identidades:leer | Ver el panel de identidades: usuarios, TOTP, bloqueos y eventos de login (ROL_ADMIN, ROL_AUDITOR) |
+| identidades:admin | Desbloquear una cuenta o pedir un TOTP nuevo (solo ROL_ADMIN) |
 
 ### 4. Restricciones y justificación por rol
 
@@ -73,6 +77,19 @@ Puede abrir tickets propios y consultar estadísticas agregadas. No ve tickets a
 - SF-04: el administrador no tiene permisos de aprobación ni ejecución.
 - SF-05: nadie atiende su propio ticket. El supervisor no asigna un ticket al técnico que lo abrió, el técnico no cambia el estado de un ticket propio y, en sus propios tickets, el supervisor solo puede asignarlos a un técnico (no cambia estado ni prioridad).
 - SF-06: nadie ejecuta una solicitud de acceso que pidió (control adicional: hoy el técnico no puede crear solicitudes).
+- SF-07: el administrador no puede desbloquear ni reiniciar el TOTP de su propia cuenta; tampoco actuar sobre cuentas de servicio.
+
+### 6. Mi cuenta y panel de identidades (30-11-2026)
+
+La aplicación muestra, de forma más simple, lo que antes solo se veía en la consola de Keycloak. El inicio de sesión, la validación de contraseñas y el registro del TOTP siguen ocurriendo en Keycloak: la aplicación nunca recibe contraseñas.
+
+| Recurso | ROL_ADMIN | ROL_AUDITOR | Resto de roles |
+|---|---|---|---|
+| Mi cuenta (rol, TOTP, sesiones, actividad) | R; cerrar otras sesiones propias | R; cerrar otras sesiones propias | R; cerrar otras sesiones propias |
+| Panel de identidades (usuarios, TOTP, bloqueos, eventos) | R | R | — |
+| Desbloquear cuenta / pedir TOTP nuevo | U (nunca la propia, SF-07) | — | — |
+
+La API consulta Keycloak con la cuenta de servicio `cli-cerberosgestion-dev` (solo client credentials), que tiene únicamente `view-users`, `view-events` y `manage-users` de `realm-management`. `manage-users` es amplio, por eso la API solo expone dos acciones, exige `ROL_ADMIN` y `identidades:admin`, valida que el id sea un UUID de una persona del directorio y registra cada acción en la auditoría. Los roles no se cambian desde la aplicación: se cambian con el grupo en el directorio (fuente única).
 - Las solicitudes solo pueden ejecutarse cuando están en estado APROBADA.
 - La ejecución y la decisión de aprobación usan actualizaciones condicionales para evitar operaciones duplicadas.
 

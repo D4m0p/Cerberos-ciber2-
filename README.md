@@ -198,6 +198,18 @@ propio ticket (SF-05): por eso hay dos técnicos.
 La matriz completa, con aprobación, ejecución y comentarios, está en
 `docs/evidencias/fase5/matriz-autorizacion.md`.
 
+### Mi cuenta y panel de identidades
+
+- **Mi cuenta** (todos los roles): rol, área, si el TOTP está activo, sesiones abiertas y actividad
+  reciente. Permite registrar de nuevo el TOTP (lo abre Keycloak con `kc_action=CONFIGURE_TOTP`) y
+  cerrar las otras sesiones propias.
+- **Identidades** (`ROL_ADMIN` y `ROL_AUDITOR`): personas del directorio con su grupo y rol, TOTP
+  pendiente, cuentas bloqueadas e inicios de sesión recientes. Solo el admin puede desbloquear una
+  cuenta o pedir un TOTP nuevo, y nunca sobre la suya (SF-07).
+- La app nunca recibe contraseñas: consulta Keycloak con la cuenta de servicio
+  `cli-cerberosgestion-dev` (client credentials; `view-users`, `view-events`, `manage-users` y el scope
+  `kc-admin-api` que exige Keycloak 26.8). Su secreto va en `app/.env` como `KEYCLOAK_GESTION_SECRET`.
+
 ### Pruebas automáticas
 
 ```bash
@@ -211,3 +223,9 @@ cd app
   directorio dejan de coincidir, o si un nombre no sigue la nomenclatura de la guía.
 
 Correrlas antes de cada commit.
+
+## Pruebas de seguridad (Fase 6)
+
+`docs/evidencias/fase6/README.md`: escaneo OWASP ZAP antes y después (sin sesión y con sesión), los
+hallazgos corregidos y los falsos positivos justificados, los casos CP-01 a CP-10 y el análisis de las
+capturas de Wireshark.

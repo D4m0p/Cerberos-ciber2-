@@ -1,0 +1,50 @@
+CP-10 — Captura del tráfico de login (30-11-2026)
+
+Capturas
+  cp10-local-login.pcapng       Interfaz lo de la computadora, puertos 5443 (app) y 8443 (Keycloak).
+                                Capturada con dumpcap entre 09:30:00 y 09:34:40; recortada con editcap
+                                a la ventana del login (09:30:55 a 09:31:08, 80 mil paquetes; incluye
+                                también tráfico del escaneo ZAP que corría en paralelo). No se sube al
+                                repositorio por tamaño (35 MB); se entrega aparte.
+  cp10-contenedores-ldaps.pcap  Red interna de los contenedores (podman2): Keycloak <-> Samba (LDAPS 636).
+
+Durante la captura se hicieron dos inicios de sesión completos (09:30:58 y 09:31:05) con el usuario
+temporal prueba.zap: formulario de Keycloak con la contraseña, validación de la contraseña contra Samba
+por LDAPS, intercambio del código por tokens, sesión en la app y llamadas a la API con Bearer.
+
+Búsqueda de secretos en texto plano (script de búsqueda de bytes; las contraseñas se pasan por
+variables de entorno y no se imprimen)
+
+== cp10-local.pcapng (captura completa, 245.234.892 bytes)
+  Registros TLS: 78097 de handshake, 236946 de datos de aplicación (cifrados)
+  no aparece: contraseña del usuario de prueba
+  no aparece: secreto del cliente cli-cerberos-dev
+  no aparece: contraseña de la cuenta de servicio LDAP
+  no aparece: JWT (cabecera eyJhbGciOi...)
+  no aparece: Cabecera Authorization: Bearer
+  no aparece: Campo password= de un formulario
+  no aparece: Cookie de sesión cerberos_session=
+  no aparece: Petición HTTP en claro (GET/POST ... HTTP/1.1)
+  no aparece: Bind LDAP en claro (CN=svc-cerberos-ldap)
+  no aparece: Usuario de prueba en claro (prueba.zap)
+  Control positivo: el nombre del servidor "localhost" (SNI, viaja sin cifrar en el saludo TLS)
+  aparece 30 veces, lo que confirma que la búsqueda sí lee el contenido de los paquetes.
+
+== cp10-contenedores-ldaps.pcap (29.132 bytes, 70 paquetes en el puerto 636)
+  Registros TLS: 4 de handshake, 60 de datos de aplicación (cifrados)
+  no aparece: contraseña del usuario de prueba
+  no aparece: secreto del cliente cli-cerberos-dev
+  no aparece: contraseña de la cuenta de servicio LDAP
+  no aparece: JWT (cabecera eyJhbGciOi...)
+  no aparece: Cabecera Authorization: Bearer
+  no aparece: Campo password= de un formulario
+  no aparece: Cookie de sesión cerberos_session=
+  no aparece: Petición HTTP en claro (GET/POST ... HTTP/1.1)
+  no aparece: Bind LDAP en claro (CN=svc-cerberos-ldap)
+  no aparece: Usuario de prueba en claro (prueba.zap)
+
+Resultado: CUMPLE. Ni contraseñas, ni secretos de cliente, ni tokens, ni cookies de sesión viajan en
+texto plano: todo el tráfico del login va dentro de TLS (HTTPS en 5443/8443 y LDAPS en 636).
+
+Para verlo en Wireshark: abrir cualquiera de las dos capturas; con el filtro "tls" todos los paquetes
+de datos aparecen como "Application Data" cifrados, y "http" o "ldap" no muestran tráfico legible.

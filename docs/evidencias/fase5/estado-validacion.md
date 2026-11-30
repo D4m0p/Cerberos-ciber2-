@@ -19,13 +19,21 @@
 | Crear ticket como técnico | HTTP 403 | Denegación esperada |
 | Compilación tras reforzar aprobación | Correcta | `python -m py_compile` |
 
-### Pruebas pendientes
+> **Actualización 30-11-2026:** este registro es de la primera validación de la Fase 5, cuando el
+> técnico todavía no podía crear tickets (fila "Crear ticket como técnico → 403"). Desde el 30-11 todos
+> los roles menos el auditor crean tickets.
 
-- Crear ticket con una cuenta ROL_EMPLEADO.
-- Verificar que un empleado no pueda consultar ni modificar tickets de otra persona.
-- Probar aprobación y rechazo con cuentas ROL_JEFE_AREA de distintas áreas.
-- Probar ejecución con una cuenta ROL_TECNICO distinta de quien aprobó.
-- Verificar que un auditor no pueda ejecutar operaciones de escritura.
-- Validar que el usuario asignado a un ticket sea realmente ROL_TECNICO y pertenezca al área correspondiente.
+### Pruebas que estaban pendientes (resueltas el 30-11-2026)
 
-Estas pruebas requieren cuentas de los roles correspondientes y/o un registro de usuarios para validar asignaciones. No se marcan como ejecutadas.
+Todas se ejecutan ahora en `app/tests/prueba_permisos.py`, con un usuario por rol:
+
+| Prueba pendiente | Dónde se cubre |
+|---|---|
+| Crear ticket con una cuenta ROL_EMPLEADO | `test_todos_crean_ven_editan_y_comentan_lo_propio` |
+| Un empleado no consulta ni modifica tickets de otra persona | `TicketsAjenos.test_quien_no_debe_verlo_no_lo_ve` |
+| Aprobación y rechazo con jefes de distintas áreas | `SolicitudesDeAcceso.test_flujo_completo_y_separacion` |
+| Ejecución por un técnico distinto de quien aprobó | `test_flujo_completo_y_separacion` y `test_sf06_nadie_ejecuta_lo_que_pidio` |
+| El auditor no hace operaciones de escritura | `test_auditor_solo_lee_aunque_tuviera_los_scopes` |
+| El asignado a un ticket es realmente ROL_TECNICO | `test_solo_se_asigna_a_tecnicos` |
+
+Las pruebas de la Fase 6 (OWASP ZAP, CP-01 a CP-10, Wireshark) están en `docs/evidencias/fase6/`.

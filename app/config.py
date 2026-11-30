@@ -26,6 +26,11 @@ class Config:
     # Certificado para verificar HTTPS
     KEYCLOAK_CA_CERT = os.environ["KEYCLOAK_CA_CERT"]
 
+    # Cuenta de servicio para «Mi cuenta» y el panel de identidades.
+    # Opcional: sin ella esas pantallas avisan que no están disponibles.
+    KEYCLOAK_GESTION_CLIENT_ID = os.getenv("KEYCLOAK_GESTION_CLIENT_ID", "")
+    KEYCLOAK_GESTION_SECRET = os.getenv("KEYCLOAK_GESTION_SECRET", "")
+
     # Emisor esperado del ID Token
     ISSUER = f"{KEYCLOAK_URL}/realms/{KEYCLOAK_REALM}"
 
