@@ -28,6 +28,7 @@
             {% elif 'ROL_TECNICO' in roles %}Los que le asignaron y los que usted abrió
             {% elif 'ROL_SUPERVISOR' in roles %}Todos, para asignarlos y priorizarlos
             {% elif 'ROL_JEFE_AREA' in roles %}Los de su área y los que usted abrió
+            {% elif 'ROL_AUDITOR' in roles %}Todos, en solo lectura
             {% else %}Todos, en solo lectura salvo los que usted abrió{% endif %}
         </p>
     </div>

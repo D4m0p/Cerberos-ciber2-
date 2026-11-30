@@ -22,6 +22,12 @@ ROLES_CERBEROS = (
     "ROL_AUDITOR", "ROL_EMPLEADO", "ROL_INVITADO",
 )
 
+# SF-03: el auditor solo lee. Puede ver todos los tickets, pero no abre,
+# no modifica ni comenta ninguno, ni siquiera propios.
+ROLES_QUE_ESCRIBEN_TICKETS = tuple(
+    r for r in ROLES_CERBEROS if r != "ROL_AUDITOR"
+)
+
 # Consultas base: agregan el nombre de usuario junto a cada sub.
 # Son texto fijo; los valores siempre van como parámetros.
 SQL_TICKETS = """
@@ -205,7 +211,7 @@ def salud():
 @api.route("/tickets", methods=["POST"])
 @require_token
 def crear_ticket():
-    if not tiene_rol(*ROLES_CERBEROS):
+    if tiene_rol("ROL_AUDITOR") or not tiene_rol(*ROLES_QUE_ESCRIBEN_TICKETS):
         return respuesta_prohibida()
 
     if not tiene_scope("tickets:crear"):
@@ -308,7 +314,7 @@ def actualizar_ticket(ticket_id):
     if not tiene_scope("tickets:escribir"):
         return jsonify({"error": "insufficient_scope"}), 403
 
-    if not tiene_rol(*ROLES_CERBEROS):
+    if tiene_rol("ROL_AUDITOR") or not tiene_rol(*ROLES_QUE_ESCRIBEN_TICKETS):
         return respuesta_prohibida()
 
     data = request.get_json(silent=True) or {}
@@ -326,8 +332,8 @@ def actualizar_ticket(ticket_id):
         roles = g.roles
         sub = g.principal.get("sub")
 
-        # Cualquier rol edita el texto de los tickets que abrió.
-        # Admin, auditor, jefe de área e invitado solo llegan por aquí.
+        # Cualquier rol que escribe tickets edita el texto de los que abrió.
+        # Admin, jefe de área e invitado solo llegan por aquí.
         creador = ticket["creador_sub"] == sub
         # SF-05: nadie atiende su propio ticket. El técnico no cambia el
         # estado de un ticket que abrió él, y el supervisor, en los suyos,
@@ -680,7 +686,7 @@ def crear_comentario(ticket_id):
     if not tiene_scope("comentarios:escribir"):
         return jsonify({"error": "insufficient_scope"}), 403
 
-    if not tiene_rol(*ROLES_CERBEROS):
+    if tiene_rol("ROL_AUDITOR") or not tiene_rol(*ROLES_QUE_ESCRIBEN_TICKETS):
         return respuesta_prohibida()
 
     db = get_db()
@@ -947,7 +953,7 @@ def consultar_config():
             "El jefe de área solo aprueba solicitudes de su área",
             "Quien aprueba no ejecuta",
             "Nadie ejecuta un acceso que pidió",
-            "El auditor solo lee los registros de otros",
+            "El auditor solo lee",
             "Nadie atiende su propio ticket"
         ]
     }), 200

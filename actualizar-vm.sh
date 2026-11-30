@@ -38,7 +38,7 @@ else
   rm -rf "$TMP"
   echo "código actualizado desde $REPO (main)"
 fi
-chmod +x keycloak/*.sh directorio/*.sh actualizar-vm.sh 2>/dev/null || true
+chmod +x keycloak/configurar-realm.sh directorio/cargar-directorio.sh actualizar-vm.sh 2>/dev/null || true
 
 paso "3. app/.env: cliente y scopes nuevos"
 NUEVO_SCOPE=$(grep '^OIDC_SCOPE=' app/.env.example)

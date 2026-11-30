@@ -188,12 +188,12 @@ sola junto con los contenedores.
 | ROL_TECNICO | asignados y propios | sí | todas | no | no | globales |
 | ROL_SUPERVISOR | todos (los asigna) | sí | todas | no | no | globales |
 | ROL_JEFE_AREA | su área y propios | sí | su área | no | no | su área |
-| ROL_AUDITOR | todos | sí (propios) | todas | no | sí | globales |
+| ROL_AUDITOR | todos (solo lectura) | no | todas | no | sí | globales |
 | ROL_ADMIN | todos | sí (propios) | todas | no | sí | globales |
 | ROL_INVITADO | propios | sí | no | no | no | agregadas |
 
-Todos pueden reportar una falla, pero nadie atiende su propio ticket (SF-05): por eso hay
-dos técnicos.
+Todos pueden reportar una falla menos el auditor, que solo lee (SF-03). Nadie atiende su
+propio ticket (SF-05): por eso hay dos técnicos.
 
 La matriz completa, con aprobación, ejecución y comentarios, está en
 `docs/evidencias/fase5/matriz-autorizacion.md`.

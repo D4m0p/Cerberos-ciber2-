@@ -919,8 +919,9 @@ def tickets():
         "tickets.html",
         activo="tickets",
         tickets=lista,
-        # Toda persona del dominio puede reportar una falla (la API lo vuelve a comprobar)
-        puede_crear=bool(roles_usuario())
+        # Todos reportan fallas salvo el auditor, que solo lee (SF-03).
+        # La API lo vuelve a comprobar.
+        puede_crear=bool(roles_usuario() - {"ROL_AUDITOR"})
     )
 
 
@@ -955,8 +956,9 @@ def ticket_detalle(ticket_id):
     roles = roles_usuario()
     sub = session["user"]["sub"]
 
-    # Mismas reglas que la API (SF-05: nadie atiende su propio ticket)
-    es_creador = ticket["creador_sub"] == sub
+    # Mismas reglas que la API (SF-03: el auditor solo lee;
+    # SF-05: nadie atiende su propio ticket)
+    es_creador = ticket["creador_sub"] == sub and "ROL_AUDITOR" not in roles
     es_tecnico = (
         "ROL_TECNICO" in roles
         and ticket.get("tecnico_sub") == sub

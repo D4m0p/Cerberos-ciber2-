@@ -61,13 +61,14 @@ echo "ROPC e Implicit apagados; PKCE S256; redirect_uri $APP_URL/callback"
 # 4. Scopes ligados a roles (guía 8.2): Keycloak solo incluye el scope en el
 #    token si el usuario tiene alguno de los roles asignados al scope.
 paso "Scopes por rol"
-# Los scopes de tickets van a todos los roles: cualquiera reporta una falla.
-# La API limita a cada rol a sus propios tickets salvo lo que su cargo permite.
+# Los scopes de escritura de tickets van a todos los roles menos al auditor
+# (SF-03: solo lee). La API limita a cada rol a sus propios tickets salvo lo
+# que su cargo permite.
 declare -A SCOPES=(
-  ["tickets:crear"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
+  ["tickets:crear"]="ROL_ADMIN ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
   ["tickets:leer"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
-  ["tickets:escribir"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
-  ["comentarios:escribir"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
+  ["tickets:escribir"]="ROL_ADMIN ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
+  ["comentarios:escribir"]="ROL_ADMIN ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
   ["accesos:crear"]="ROL_EMPLEADO"
   ["accesos:leer_propios"]="ROL_EMPLEADO"
   ["accesos:leer"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA"
@@ -91,7 +92,12 @@ for s in $(printf '%s\n' "${!SCOPES[@]}" | sort); do
   fi
   sobran=$(kc get "client-scopes/$sid/scope-mappings/realm" -r "$REALM" --fields name --format csv --noquotes | \
     while read -r r; do [[ " ${SCOPES[$s]} " == *" $r "* ]] || echo "$r"; done)
-  [ -z "$sobran" ] || echo "AVISO: $s tiene roles que no están en la matriz: $sobran (revisar a mano)"
+  # Denegar por defecto: un rol que la matriz no da para este scope se quita
+  for r in $sobran; do
+    kc delete "client-scopes/$sid/scope-mappings/realm" -r "$REALM" \
+      -b "[$(kc get "roles/$r" -r "$REALM" --fields id,name)]"
+    echo "quitado $r de $s (no está en la matriz)"
+  done
   ids_json=$(for r in ${SCOPES[$s]}; do kc get "roles/$r" -r "$REALM" --fields id,name; done | \
     python3 -c '
 import sys,json

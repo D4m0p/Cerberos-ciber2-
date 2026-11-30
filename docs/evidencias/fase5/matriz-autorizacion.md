@@ -18,11 +18,11 @@
 | ROL_TECNICO | Asignados y propios | Sí (propios) | Asignados (estado); propios (título y descripción) | Asignados y propios | Todos | No | No | Aprobados | No | Globales |
 | ROL_SUPERVISOR | Todos | Sí (propios) | Ajenos (estado, prioridad y técnico); propios (texto y técnico) | Todos | Todos | No | No | No | No | Globales |
 | ROL_JEFE_AREA | Su área y propios | Sí (propios) | Propios (título y descripción) | Lectura según visibilidad; propios | Su área | No | Su área, excepto propias | No | No | Su área |
-| ROL_AUDITOR | Todos | Sí (propios) | Propios (título y descripción) | Lectura; propios | Todos | No | No | No | Lectura | Globales |
+| ROL_AUDITOR | Todos | No | No | Lectura | Todos | No | No | No | Lectura | Globales |
 | ROL_EMPLEADO | Propios | Sí (propios) | Propios (título y descripción) | Propios | Propios | Sí | No | No | No | Propias |
 | ROL_INVITADO | Propios | Sí (propios) | Propios (título y descripción) | Propios | No | No | No | No | No | Agregadas públicas |
 
-> **Cambio del 30-11-2026:** todos los roles pueden crear tickets. Cualquier persona del dominio puede necesitar reportar una falla, sea cual sea su cargo. Cada rol ve, edita y comenta sus propios tickets además de lo que ya le permitía su cargo. Los scopes `tickets:crear`, `tickets:leer`, `tickets:escribir` y `comentarios:escribir` se asignan ahora a todos los roles. La API sigue limitando cada operación al rol y a la propiedad del ticket. Las solicitudes de acceso no cambian.
+> **Cambio del 30-11-2026:** todos los roles pueden crear tickets, salvo el auditor, que solo lee (SF-03). Cualquier persona del dominio puede necesitar reportar una falla, sea cual sea su cargo. Cada rol ve, edita y comenta sus propios tickets además de lo que ya le permitía su cargo. Los scopes `tickets:crear`, `tickets:escribir` y `comentarios:escribir` se asignan a todos los roles menos ROL_AUDITOR; `tickets:leer`, a todos. La API sigue limitando cada operación al rol y a la propiedad del ticket. Las solicitudes de acceso no cambian.
 
 ### 3. Scopes de la API
 
@@ -57,7 +57,7 @@ Es el supervisor de la mesa de ayuda de TI: ve todos los tickets, define estado 
 Consulta información de su área y aprueba o rechaza solicitudes de esa misma área. No puede aprobar ni rechazar solicitudes propias y no puede ejecutar solicitudes. Puede abrir tickets propios.
 
 **ROL_AUDITOR**
-Tiene acceso de consulta y auditoría. Su única escritura es abrir y editar sus propios tickets de soporte; sobre los registros de otros sigue siendo de solo lectura, lo que protege la independencia de la revisión.
+Tiene acceso de consulta y auditoría, sin operaciones de escritura: ve todos los tickets, pero no los crea, no los modifica ni los comenta. Esta separación protege la independencia de la revisión.
 
 **ROL_EMPLEADO**
 Puede crear tickets y solicitudes de acceso, consultar sus propios registros y actualizar los campos permitidos de sus tickets. No puede consultar ni modificar recursos ajenos.
@@ -69,7 +69,7 @@ Puede abrir tickets propios y consultar estadísticas agregadas. No ve tickets a
 
 - SF-01: el solicitante no puede aprobar ni rechazar su propia solicitud.
 - SF-02: quien aprueba una solicitud no puede ejecutarla.
-- SF-03: el auditor es de solo lectura sobre los registros de otros (solo escribe en sus propios tickets).
+- SF-03: el auditor es de solo lectura: no crea, no modifica ni comenta tickets, ni siquiera propios. La API lo bloquea por rol aunque el token trajera un scope de escritura.
 - SF-04: el administrador no tiene permisos de aprobación ni ejecución.
 - SF-05: nadie atiende su propio ticket. El supervisor no asigna un ticket al técnico que lo abrió, el técnico no cambia el estado de un ticket propio y, en sus propios tickets, el supervisor solo puede asignarlos a un técnico (no cambia estado ni prioridad).
 - SF-06: nadie ejecuta una solicitud de acceso que pidió (control adicional: hoy el técnico no puede crear solicitudes).

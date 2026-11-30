@@ -33,7 +33,7 @@ SCOPES = {
     "ROL_TECNICO": f"{T} accesos:leer accesos:escribir estadisticas:leer",
     "ROL_SUPERVISOR": f"{T} accesos:leer estadisticas:leer",
     "ROL_JEFE_AREA": f"{T} accesos:leer accesos:aprobar estadisticas:leer",
-    "ROL_AUDITOR": f"{T} accesos:leer auditoria:leer estadisticas:leer",
+    "ROL_AUDITOR": "tickets:leer accesos:leer auditoria:leer estadisticas:leer",
     "ROL_EMPLEADO": f"{T} accesos:crear accesos:leer_propios estadisticas:leer",
     "ROL_INVITADO": f"{T} estadisticas:publicas",
 }
@@ -106,6 +106,8 @@ class Base(unittest.TestCase):
 class TicketsTodosLosRoles(Base):
     def test_todos_crean_ven_editan_y_comentan_lo_propio(self):
         for u in USUARIOS:
+            if USUARIOS[u][1] == "ROL_AUDITOR":
+                continue  # SF-03: el auditor solo lee
             with self.subTest(usuario=u):
                 tid = self.ticket(u)
                 self.estado("get", f"/api/tickets/{tid}", u, 200)
@@ -114,6 +116,20 @@ class TicketsTodosLosRoles(Base):
                             {"contenido": "hola"})
                 ids = [t["id"] for t in self.estado("get", "/api/tickets", u, 200).get_json()]
                 self.assertIn(tid, ids)
+
+    def test_auditor_solo_lee_aunque_tuviera_los_scopes(self):
+        # SF-03: la API lo bloquea por rol, no solo por scope
+        tid = self.ticket("empleado_rrhh")
+        self.estado("get", f"/api/tickets/{tid}", "auditor", 200)
+        self.estado("get", f"/api/tickets/{tid}/comentarios", "auditor", 200)
+        for scopes in (SCOPES["ROL_AUDITOR"], T):
+            with self.subTest(scopes=scopes):
+                self.estado("post", "/api/tickets", "auditor", 403,
+                            {"titulo": "x", "descripcion": "y"}, scopes=scopes)
+                self.estado("patch", f"/api/tickets/{tid}", "auditor", 403,
+                            {"titulo": "x"}, scopes=scopes)
+                self.estado("post", f"/api/tickets/{tid}/comentarios", "auditor", 403,
+                            {"contenido": "x"}, scopes=scopes)
 
     def test_sin_scope_no_crea(self):
         self.estado("post", "/api/tickets", "admin", 403,

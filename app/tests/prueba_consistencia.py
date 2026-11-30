@@ -66,6 +66,13 @@ class ScopesCoinciden(unittest.TestCase):
         faltan = {s for s in scopes_keycloak() if f"| {s} |" not in MATRIZ}
         self.assertFalse(faltan, f"Scopes sin fila en la matriz: {faltan}")
 
+    def test_el_auditor_no_tiene_scopes_de_escritura(self):
+        # SF-03: el auditor solo lee
+        for s, roles in scopes_keycloak().items():
+            if "ROL_AUDITOR" in roles:
+                with self.subTest(scope=s):
+                    self.assertTrue(s.endswith(":leer") or s.endswith("_propios"), s)
+
     def test_los_scopes_solo_se_asignan_a_roles_existentes(self):
         roles = {f["rol"] for f in leer_csv("grupos.csv")}
         for s, asignados in scopes_keycloak().items():
