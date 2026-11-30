@@ -15,6 +15,12 @@ api = Blueprint("api", __name__, url_prefix="/api")
 ESTADOS_TICKET = {"ABIERTO", "EN_PROCESO", "RESUELTO", "CERRADO"}
 PRIORIDADES = {"BAJA", "MEDIA", "ALTA", "CRITICA"}
 
+# Tipo de falla que elige quien reporta (el texto visible está en la interfaz)
+TIPOS_TICKET = {"FALLA_SISTEMA", "SOLICITUD_NUEVA", "HARDWARE", "RED", "CUENTA", "OTRO"}
+
+# Gestionan la mesa de ayuda: asignan técnico, priorizan y cambian el estado
+ROLES_GESTORES = ("ROL_SUPERVISOR", "ROL_ADMIN")
+
 # Todos los roles de Cerberos. Cualquier persona del dominio puede reportar
 # una falla, sea cual sea su cargo; lo que cambia por rol es qué más puede
 # hacer con los tickets de otros.
@@ -221,6 +227,10 @@ def crear_ticket():
     data = request.get_json(silent=True) or {}
     titulo = data.get("titulo")
     descripcion = data.get("descripcion")
+    tipo = data.get("tipo", "OTRO")
+
+    if tipo not in TIPOS_TICKET:
+        return jsonify({"error": "tipo_invalido"}), 400
 
     if not isinstance(titulo, str) or not titulo.strip():
         return jsonify({"error": "titulo_obligatorio"}), 400
@@ -235,11 +245,12 @@ def crear_ticket():
     try:
         cursor = db.execute("""
             INSERT INTO tickets
-            (titulo, descripcion, creador_sub, creador_usuario, area)
-            VALUES (?, ?, ?, ?, ?)
+            (titulo, descripcion, tipo, creador_sub, creador_usuario, area)
+            VALUES (?, ?, ?, ?, ?, ?)
         """, (
             titulo.strip(),
             descripcion.strip(),
+            tipo,
             g.principal["sub"],
             g.principal.get("preferred_username", "desconocido"),
             g.area
@@ -344,11 +355,19 @@ def actualizar_ticket(ticket_id):
             and ticket["tecnico_sub"] == sub
             and not creador
         )
-        supervisor = tiene_rol("ROL_SUPERVISOR")
+        # Supervisor y admin gestionan la mesa de ayuda
+        supervisor = tiene_rol(*ROLES_GESTORES)
         supervisor_ajeno = supervisor and not creador
 
         if not (creador or tecnico or supervisor):
             return respuesta_prohibida()
+
+        # Un ticket cerrado es definitivo: nadie lo reabre ni lo modifica
+        if ticket["estado"] == "CERRADO":
+            return jsonify({
+                "error": "ticket_cerrado",
+                "message": "El ticket está cerrado y ya no se puede modificar."
+            }), 409
 
         permitidos = {}
 
@@ -362,6 +381,11 @@ def actualizar_ticket(ticket_id):
                 if not isinstance(data["descripcion"], str) or not data["descripcion"].strip():
                     return jsonify({"error": "descripcion_invalida"}), 400
                 permitidos["descripcion"] = data["descripcion"].strip()
+
+            if "tipo" in data:
+                if data["tipo"] not in TIPOS_TICKET:
+                    return jsonify({"error": "tipo_invalido"}), 400
+                permitidos["tipo"] = data["tipo"]
 
         if tecnico or supervisor_ajeno:
             if "estado" in data:
@@ -405,10 +429,15 @@ def actualizar_ticket(ticket_id):
         )
         valores = list(permitidos.values()) + [ticket_id]
 
-        db.execute(
-            f"UPDATE tickets SET {asignaciones} WHERE id = ?",
+        cursor = db.execute(
+            f"UPDATE tickets SET {asignaciones} WHERE id = ? AND estado != 'CERRADO'",
             valores
         )
+        if cursor.rowcount != 1:
+            return jsonify({
+                "error": "ticket_cerrado",
+                "message": "El ticket está cerrado y ya no se puede modificar."
+            }), 409
         db.commit()
     finally:
         db.close()
@@ -709,11 +738,17 @@ def crear_comentario(ticket_id):
                 "ROL_TECNICO" in roles
                 and ticket["tecnico_sub"] == sub
             )
-            or "ROL_SUPERVISOR" in roles
+            or bool(roles.intersection(ROLES_GESTORES))
         )
 
         if not permitido:
             return respuesta_prohibida()
+
+        if ticket["estado"] == "CERRADO":
+            return jsonify({
+                "error": "ticket_cerrado",
+                "message": "El ticket está cerrado y ya no admite comentarios."
+            }), 409
 
         data = request.get_json(silent=True) or {}
         contenido = data.get("contenido")
@@ -900,7 +935,7 @@ def consultar_solicitud_acceso(solicitud_id):
 @require_token
 def listar_tecnicos():
     # Solo quien asigna tickets necesita la lista
-    if not tiene_rol("ROL_SUPERVISOR"):
+    if not tiene_rol(*ROLES_GESTORES):
         return respuesta_prohibida()
 
     if not tiene_scope("tickets:escribir"):

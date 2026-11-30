@@ -20,6 +20,7 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             titulo TEXT NOT NULL,
             descripcion TEXT NOT NULL,
+            tipo TEXT NOT NULL DEFAULT 'OTRO',
             estado TEXT NOT NULL DEFAULT 'ABIERTO',
             prioridad TEXT NOT NULL DEFAULT 'MEDIA',
             creador_sub TEXT NOT NULL,
@@ -75,6 +76,13 @@ def init_db():
             fecha TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
     """)
+
+    # Migración: bases creadas antes de que existiera el tipo de ticket
+    columnas = {c[1] for c in connection.execute("PRAGMA table_info(tickets)")}
+    if "tipo" not in columnas:
+        connection.execute(
+            "ALTER TABLE tickets ADD COLUMN tipo TEXT NOT NULL DEFAULT 'OTRO'"
+        )
 
     connection.commit()
     connection.close()

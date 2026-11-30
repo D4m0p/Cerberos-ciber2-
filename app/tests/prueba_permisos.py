@@ -158,7 +158,7 @@ class TicketsAjenos(Base):
                 self.estado("get", f"/api/tickets/{self.tid}", u, 200)
 
     def test_roles_de_lectura_no_modifican_ni_comentan(self):
-        for u in ("admin", "auditor", "jefe_rrhh"):
+        for u in ("auditor", "jefe_rrhh"):
             with self.subTest(usuario=u):
                 self.estado("patch", f"/api/tickets/{self.tid}", u, 403, {"titulo": "x"})
                 self.estado("post", f"/api/tickets/{self.tid}/comentarios", u, 403,
@@ -185,6 +185,97 @@ class TicketsAjenos(Base):
         for u in USUARIOS:
             with self.subTest(usuario=u):
                 self.estado("delete", f"/api/tickets/{self.tid}", u, 403)
+
+
+class AdminGestionaTickets(Base):
+    def test_admin_asigna_prioriza_y_cambia_estado(self):
+        tid = self.ticket("empleado_rrhh")
+        self.estado("patch", f"/api/tickets/{tid}", "admin", 200,
+                    {"prioridad": "CRITICA", "tecnico_sub": USUARIOS["tecnico"][0],
+                     "estado": "EN_PROCESO"})
+        t = self.estado("get", f"/api/tickets/{tid}", "admin", 200).get_json()
+        self.assertEqual((t["prioridad"], t["estado"], t["tecnico_sub"]),
+                         ("CRITICA", "EN_PROCESO", USUARIOS["tecnico"][0]))
+        self.estado("get", "/api/tecnicos", "admin", 200)
+        self.estado("post", f"/api/tickets/{tid}/comentarios", "admin", 201,
+                    {"contenido": "lo vemos hoy"})
+
+    def test_admin_no_cambia_texto_ajeno(self):
+        tid = self.ticket("empleado_rrhh")
+        self.estado("patch", f"/api/tickets/{tid}", "admin", 403, {"titulo": "otro"})
+
+    def test_sf05_admin_en_lo_propio_solo_asigna(self):
+        tid = self.ticket("admin")
+        self.estado("patch", f"/api/tickets/{tid}", "admin", 403, {"estado": "CERRADO"})
+        self.estado("patch", f"/api/tickets/{tid}", "admin", 403, {"prioridad": "ALTA"})
+        self.estado("patch", f"/api/tickets/{tid}", "admin", 200,
+                    {"tecnico_sub": USUARIOS["tecnico"][0]})
+
+    def test_admin_sigue_sin_decidir_ni_ejecutar_accesos(self):
+        sid = self.solicitud("empleado_rrhh")
+        self.estado("post", f"/api/accesos/{sid}/aprobar", "admin", 403)
+        self.estado("post", f"/api/accesos/{sid}/ejecutar", "admin", 403)
+
+
+class TicketCerradoEsDefinitivo(Base):
+    def setUp(self):
+        self.tid = self.ticket("empleado_rrhh")
+        self.estado("patch", f"/api/tickets/{self.tid}", "supervisor", 200,
+                    {"tecnico_sub": USUARIOS["tecnico"][0]})
+        self.estado("patch", f"/api/tickets/{self.tid}", "tecnico", 200, {"estado": "CERRADO"})
+
+    def test_nadie_lo_reabre_ni_lo_modifica(self):
+        cambios = {"supervisor": {"estado": "ABIERTO"}, "admin": {"estado": "EN_PROCESO"},
+                   "tecnico": {"estado": "ABIERTO"}, "empleado_rrhh": {"titulo": "reabrir"}}
+        for u, datos in cambios.items():
+            with self.subTest(usuario=u):
+                self.estado("patch", f"/api/tickets/{self.tid}", u, 409, datos)
+        self.estado("patch", f"/api/tickets/{self.tid}", "supervisor", 409,
+                    {"tecnico_sub": USUARIOS["tecnico2"][0], "prioridad": "ALTA"})
+        t = self.estado("get", f"/api/tickets/{self.tid}", "admin", 200).get_json()
+        self.assertEqual(t["estado"], "CERRADO")
+
+    def test_no_admite_comentarios(self):
+        for u in ("empleado_rrhh", "tecnico", "supervisor", "admin"):
+            with self.subTest(usuario=u):
+                self.estado("post", f"/api/tickets/{self.tid}/comentarios", u, 409,
+                            {"contenido": "x"})
+
+    def test_quien_no_lo_ve_recibe_403_no_409(self):
+        # No se revela el estado a quien no tiene permiso sobre el ticket
+        self.estado("patch", f"/api/tickets/{self.tid}", "empleado_fin", 403, {"titulo": "x"})
+
+    def test_mientras_no_este_cerrado_se_puede_cambiar_el_estado(self):
+        tid = self.ticket("empleado_fin")
+        self.estado("patch", f"/api/tickets/{tid}", "supervisor", 200,
+                    {"tecnico_sub": USUARIOS["tecnico"][0]})
+        for e in ("EN_PROCESO", "RESUELTO", "ABIERTO", "EN_PROCESO"):
+            with self.subTest(estado=e):
+                self.estado("patch", f"/api/tickets/{tid}", "tecnico", 200, {"estado": e})
+
+
+class TipoDeFalla(Base):
+    def test_se_guarda_el_tipo_elegido(self):
+        self.como("empleado_rrhh")
+        r = self.c.post("/api/tickets", json={"titulo": "sin internet", "descripcion": "d",
+                                              "tipo": "RED"}, headers=H)
+        self.assertEqual(r.status_code, 201)
+        t = self.c.get(f"/api/tickets/{r.get_json()['ticket_id']}", headers=H).get_json()
+        self.assertEqual(t["tipo"], "RED")
+
+    def test_sin_tipo_queda_otro(self):
+        tid = self.ticket("empleado_rrhh")
+        self.assertEqual(self.estado("get", f"/api/tickets/{tid}", "empleado_rrhh", 200)
+                         .get_json()["tipo"], "OTRO")
+
+    def test_tipo_inventado_se_rechaza(self):
+        self.estado("post", "/api/tickets", "empleado_rrhh", 400,
+                    {"titulo": "x", "descripcion": "y", "tipo": "'; DROP TABLE tickets;--"})
+
+    def test_el_creador_puede_corregir_el_tipo(self):
+        tid = self.ticket("empleado_rrhh")
+        self.estado("patch", f"/api/tickets/{tid}", "empleado_rrhh", 200, {"tipo": "HARDWARE"})
+        self.estado("patch", f"/api/tickets/{tid}", "empleado_rrhh", 400, {"tipo": "NADA"})
 
 
 class SF05NadieAtiendeSuPropioTicket(Base):

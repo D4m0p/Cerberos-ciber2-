@@ -8,6 +8,20 @@
 
 {%- set PRIORIDADES = {"BAJA": "Baja", "MEDIA": "Media", "ALTA": "Alta", "CRITICA": "Crítica"} -%}
 
+{#- Tipos de falla que se eligen al reportar (los valores los valida la API) -#}
+{%- set TIPOS = {
+    "FALLA_SISTEMA": "Falla de un sistema o aplicación",
+    "SOLICITUD_NUEVA": "Pedir algo nuevo (instalar, crear o configurar)",
+    "HARDWARE": "Equipo o periférico (computadora, impresora…)",
+    "RED": "Internet o red",
+    "CUENTA": "Cuenta, contraseña o acceso",
+    "OTRO": "Otro"
+} -%}
+
+{% macro tipo(valor) -%}
+<span class="etiqueta">{{ TIPOS.get(valor or 'OTRO', valor) }}</span>
+{%- endmacro %}
+
 {% macro estado(valor) -%}
 <span class="estado estado--{{ (valor or '') | lower }}">{{ ESTADOS.get(valor, valor) }}</span>
 {%- endmacro %}

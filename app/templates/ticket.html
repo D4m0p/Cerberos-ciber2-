@@ -10,6 +10,7 @@
     <p>{{ ticket.descripcion }}</p>
     <dl class="datos">
         <dt>Número</dt><dd>{{ ticket.id }}</dd>
+        <dt>Tipo</dt><dd>{{ ui.tipo(ticket.tipo) }}</dd>
         <dt>Abierto por</dt><dd>{{ ticket.creador_usuario }}, área {{ ticket.area }}</dd>
         <dt>Fecha</dt><dd>{{ ui.fecha(ticket.fecha_creacion) }}</dd>
         <dt>Prioridad</dt><dd>{{ ui.prioridad(ticket.prioridad) }}</dd>
@@ -17,12 +18,24 @@
     </dl>
 </section>
 
+{% if ticket.estado == 'CERRADO' %}
+<section class="tarjeta">
+    <p><strong>Ticket cerrado.</strong> Es definitivo: ya no se puede reabrir, modificar ni comentar. Si el problema vuelve, abra un ticket nuevo.</p>
+</section>
+{% endif %}
+
 {% if puede_editar_texto or puede_cambiar_estado or puede_asignar %}
 <section class="tarjeta tarjeta--holgada">
     <h2>Actualizar el ticket</h2>
     <form class="formulario" action="{{ url_for('ticket_actualizar', ticket_id=ticket.id) }}" method="POST">
         {{ ui.csrf() }}
         {% if puede_editar_texto %}
+        <div class="campo">
+            <label for="tipo">Tipo de falla</label>
+            <select id="tipo" name="tipo">
+                {% for valor, texto in ui.TIPOS.items() %}<option value="{{ valor }}" {{ 'selected' if valor == ticket.tipo }}>{{ texto }}</option>{% endfor %}
+            </select>
+        </div>
         <div class="campo">
             <label for="titulo">Qué está fallando</label>
             <input id="titulo" name="titulo" maxlength="120" value="{{ ticket.titulo }}">
@@ -61,6 +74,9 @@
         </div>
         {% if puede_asignar and not tecnicos %}
         <p class="rotulo">Aún no hay técnicos disponibles: aparecen después de su primer inicio de sesión.</p>
+        {% endif %}
+        {% if puede_cambiar_estado %}
+        <p class="rotulo">Si lo pone en <strong>Cerrado</strong>, el ticket queda cerrado para siempre: nadie podrá reabrirlo.</p>
         {% endif %}
         <div class="acciones"><button class="boton" type="submit">Guardar cambios</button></div>
     </form>

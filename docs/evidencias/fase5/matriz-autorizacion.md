@@ -14,7 +14,7 @@
 
 | Rol | Consultar tickets | Crear tickets | Modificar tickets | Comentarios | Consultar accesos | Crear accesos | Aprobar/rechazar | Ejecutar accesos | Auditoría | Estadísticas |
 |---|---|---|---|---|---|---|---|---|---|---|
-| ROL_ADMIN | Todos | Sí (propios) | Propios (título y descripción) | Lectura; propios | Todos | No | No | No | Lectura | Globales |
+| ROL_ADMIN | Todos | Sí (propios) | Ajenos (estado, prioridad y técnico); propios (texto y técnico) | Todos | Todos | No | No | No | Lectura | Globales |
 | ROL_TECNICO | Asignados y propios | Sí (propios) | Asignados (estado); propios (título y descripción) | Asignados y propios | Todos | No | No | Aprobados | No | Globales |
 | ROL_SUPERVISOR | Todos | Sí (propios) | Ajenos (estado, prioridad y técnico); propios (texto y técnico) | Todos | Todos | No | No | No | No | Globales |
 | ROL_JEFE_AREA | Su área y propios | Sí (propios) | Propios (título y descripción) | Lectura según visibilidad; propios | Su área | No | Su área, excepto propias | No | No | Su área |
@@ -23,6 +23,8 @@
 | ROL_INVITADO | Propios | Sí (propios) | Propios (título y descripción) | Propios | No | No | No | No | No | Agregadas públicas |
 
 > **Cambio del 30-11-2026:** todos los roles pueden crear tickets, salvo el auditor, que solo lee (SF-03). Cualquier persona del dominio puede necesitar reportar una falla, sea cual sea su cargo. Cada rol ve, edita y comenta sus propios tickets además de lo que ya le permitía su cargo. Los scopes `tickets:crear`, `tickets:escribir` y `comentarios:escribir` se asignan a todos los roles menos ROL_AUDITOR; `tickets:leer`, a todos. La API sigue limitando cada operación al rol y a la propiedad del ticket. Las solicitudes de acceso no cambian.
+
+> **Cambio del 30-11-2026 (2):** el administrador también gestiona tickets (asignar, priorizar y cambiar estado); un ticket cerrado ya no se puede reabrir (SF-08); al reportar se elige el tipo de falla (falla de un sistema, pedir algo nuevo, equipo, red, cuenta o acceso, otro).
 
 ### 3. Scopes de la API
 
@@ -49,7 +51,7 @@
 ### 4. Restricciones y justificación por rol
 
 **ROL_ADMIN**
-Administra la operación y puede consultar información general y auditoría. Puede abrir tickets propios cuando necesita soporte. No aprueba solicitudes ni ejecuta solicitudes, para separar administración de autorización y ejecución.
+Administra la operación y puede consultar información general y auditoría. Gestiona la mesa de ayuda igual que el supervisor (asigna técnico, prioriza y cambia el estado de los tickets), con la misma restricción en los propios (SF-05). Puede abrir tickets propios cuando necesita soporte. No aprueba solicitudes ni ejecuta solicitudes, para separar administración de autorización y ejecución.
 
 **ROL_TECNICO**
 Atiende tickets asignados y ejecuta solicitudes previamente aprobadas. Puede abrir tickets propios, pero no atenderlos (SF-05). No crea tickets en nombre de otros, no aprueba solicitudes y no consulta auditoría.
@@ -78,6 +80,7 @@ Puede abrir tickets propios y consultar estadísticas agregadas. No ve tickets a
 - SF-05: nadie atiende su propio ticket. El supervisor no asigna un ticket al técnico que lo abrió, el técnico no cambia el estado de un ticket propio y, en sus propios tickets, el supervisor solo puede asignarlos a un técnico (no cambia estado ni prioridad).
 - SF-06: nadie ejecuta una solicitud de acceso que pidió (control adicional: hoy el técnico no puede crear solicitudes).
 - SF-07: el administrador no puede desbloquear ni reiniciar el TOTP de su propia cuenta; tampoco actuar sobre cuentas de servicio.
+- SF-08: un ticket **cerrado** es definitivo: nadie lo reabre, lo modifica, lo reasigna ni lo comenta (la API responde 409). Quien no puede ver el ticket recibe 403, sin enterarse de su estado.
 
 ### 6. Mi cuenta y panel de identidades (30-11-2026)
 

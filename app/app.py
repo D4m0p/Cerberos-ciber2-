@@ -945,6 +945,7 @@ def ticket_nuevo():
         return "Solicitud no autorizada", 403
 
     codigo, cuerpo = llamar_api("POST", "/tickets", {
+        "tipo": request.form.get("tipo", "OTRO"),
         "titulo": request.form.get("titulo", ""),
         "descripcion": request.form.get("descripcion", "")
     })
@@ -977,7 +978,11 @@ def ticket_detalle(ticket_id):
         and ticket.get("tecnico_sub") == sub
         and not es_creador
     )
-    es_supervisor = "ROL_SUPERVISOR" in roles
+    # Supervisor y admin gestionan la mesa de ayuda
+    es_supervisor = bool(roles & {"ROL_SUPERVISOR", "ROL_ADMIN"})
+    # Un ticket cerrado es definitivo: no se muestra ningún formulario
+    if ticket.get("estado") == "CERRADO":
+        es_creador = es_tecnico = es_supervisor = False
 
     tecnicos = []
     if es_supervisor:
@@ -1008,7 +1013,7 @@ def ticket_actualizar(ticket_id):
 
     # Solo se envian los campos que el formulario trae
     cambios = {}
-    for campo in ("titulo", "descripcion", "estado", "prioridad"):
+    for campo in ("tipo", "titulo", "descripcion", "estado", "prioridad"):
         valor = request.form.get(campo)
         if valor:
             cambios[campo] = valor
