@@ -78,7 +78,7 @@ Todo cuelga de `OU=CERBEROS,DC=cerberos,DC=lab`.
 | RRHH | `GRP_RRHH_EMPLEADO` | `ROL_EMPLEADO` | hernandez.isnayana |
 | FIN | `GRP_FIN_JEFE_AREA` | `ROL_JEFE_AREA` | rodriguez.carlos |
 | FIN | `GRP_FIN_EMPLEADO` | `ROL_EMPLEADO` | gonzalez.maria |
-| AUD | `GRP_AUD_AUDITOR` | `ROL_AUDITOR` | elisondro.erick |
+| AUD | `GRP_AUD_AUDITOR` | `ROL_AUDITOR` | elizondro.erick |
 | GEN | `GRP_GEN_INVITADO` | `ROL_INVITADO` | diaz.jorge |
 | SERVICIOS | — | — | `svc-cerberos-ldap` (cuenta de servicio) |
 
