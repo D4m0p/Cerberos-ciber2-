@@ -72,7 +72,7 @@ Todo cuelga de `OU=CERBEROS,DC=cerberos,DC=lab`.
 | OU | Grupo | Rol | Usuario |
 |---|---|---|---|
 | TI | `GRP_TI_ADMIN` | `ROL_ADMIN` | navarro.iliana |
-| TI | `GRP_TI_TECNICO` | `ROL_TECNICO` | sanchez.andrea |
+| TI | `GRP_TI_TECNICO` | `ROL_TECNICO` | sanchez.andrea, ramos.luis |
 | TI | `GRP_TI_SUPERVISOR` | `ROL_SUPERVISOR` | licona.hanna |
 | RRHH | `GRP_RRHH_JEFE_AREA` | `ROL_JEFE_AREA` | moreno.david |
 | RRHH | `GRP_RRHH_EMPLEADO` | `ROL_EMPLEADO` | hernandez.isnayana |
@@ -80,12 +80,12 @@ Todo cuelga de `OU=CERBEROS,DC=cerberos,DC=lab`.
 | FIN | `GRP_FIN_EMPLEADO` | `ROL_EMPLEADO` | gonzalez.maria |
 | AUD | `GRP_AUD_AUDITOR` | `ROL_AUDITOR` | elisondro.erick |
 | GEN | `GRP_GEN_INVITADO` | `ROL_INVITADO` | diaz.jorge |
-| SERVICIOS | — | — | `svc-cerberos-ldapbind` (cuenta de servicio) |
+| SERVICIOS | — | — | `svc-cerberos-ldap` (cuenta de servicio) |
 
 - Cada usuario tiene `department` con el código del área (se usará para el claim `area`),
   `title` con el cargo y `mail` con `usuario@cerberos.lab`.
 - La descripción de cada grupo dice a qué rol se mapea en Keycloak.
-- `svc-cerberos-ldapbind` es la cuenta con la que Keycloak lee el directorio. No tiene grupos
+- `svc-cerberos-ldap` es la cuenta con la que Keycloak lee el directorio. No tiene grupos
   de rol y su contraseña no vence.
 
 ### Política de contraseñas
@@ -126,7 +126,7 @@ Consulta de ejemplo:
 
 ```bash
 LDAPTLS_REQCERT=never ldapsearch -H ldaps://127.0.0.1:1636 \
-  -D "svc-cerberos-ldapbind@cerberos.lab" -W \
+  -D "svc-cerberos-ldap@cerberos.lab" -W \
   -b "OU=CERBEROS,DC=cerberos,DC=lab" "(objectClass=group)" cn member
 ```
 
@@ -147,9 +147,9 @@ Keycloak publica solo HTTPS en `127.0.0.1:8443`. El HTTP 8080 queda dentro del c
 | Requisito (guía 7.2 y 8) | Cómo queda |
 |---|---|
 | Realm | `proyecto-accesos` |
-| Federación | `ldaps://dc1.cerberos.lab:636` con `svc-cerberos-ldapbind`, solo lectura; el directorio es la única fuente de usuarios |
+| Federación | `ldaps://dc1.cerberos.lab:636` con `svc-cerberos-ldap`, solo lectura; el directorio es la única fuente de usuarios |
 | Grupo → rol | Mapper de grupos: `GRP_<ÁREA>_<ROL>` → `ROL_<NOMBRE>` |
-| Cliente | `cli-mesa-it-dev`, confidencial; solo Authorization Code + PKCE S256; Implicit y ROPC apagados |
+| Cliente | `cli-cerberos-dev`, confidencial; solo Authorization Code + PKCE S256; Implicit y ROPC apagados |
 | redirect_uri | Exacta: `https://localhost:5000/callback` |
 | Tokens | Access token de 5 min; refresh token de un solo uso (rotación) |
 | TOTP | Obligatorio para `ROL_ADMIN`, `ROL_AUDITOR` y `ROL_JEFE_AREA` (flujo `browser-cerberos`); opcional para el resto |
@@ -185,12 +185,29 @@ sola junto con los contenedores.
 | Rol | Ver tickets | Crear ticket | Ver solicitudes | Crear solicitud | Auditoría | Estadísticas |
 |---|---|---|---|---|---|---|
 | ROL_EMPLEADO | propios | sí | propias | sí | no | propias |
-| ROL_TECNICO | asignados | no | todas | no | no | globales |
-| ROL_SUPERVISOR | todos (los asigna) | no | todas | no | no | globales |
-| ROL_JEFE_AREA | su área | no | su área | no | no | su área |
-| ROL_AUDITOR | todos | no | todas | no | sí | globales |
-| ROL_ADMIN | todos | no | todas | no | sí | globales |
-| ROL_INVITADO | no | no | no | no | no | agregadas |
+| ROL_TECNICO | asignados y propios | sí | todas | no | no | globales |
+| ROL_SUPERVISOR | todos (los asigna) | sí | todas | no | no | globales |
+| ROL_JEFE_AREA | su área y propios | sí | su área | no | no | su área |
+| ROL_AUDITOR | todos | sí (propios) | todas | no | sí | globales |
+| ROL_ADMIN | todos | sí (propios) | todas | no | sí | globales |
+| ROL_INVITADO | propios | sí | no | no | no | agregadas |
+
+Todos pueden reportar una falla, pero nadie atiende su propio ticket (SF-05): por eso hay
+dos técnicos.
 
 La matriz completa, con aprobación, ejecución y comentarios, está en
 `docs/evidencias/fase5/matriz-autorizacion.md`.
+
+### Pruebas automáticas
+
+```bash
+cd app
+.venv/bin/python -m unittest tests.prueba_permisos tests.prueba_consistencia -v
+```
+
+- `prueba_permisos`: cada rol contra cada operación de la API, incluidas SF-01 a SF-06, sobre
+  una base de datos temporal (no toca `cerberos.db` ni necesita Keycloak).
+- `prueba_consistencia`: falla si la API, `configurar-realm.sh`, `.env.example`, la matriz o el
+  directorio dejan de coincidir, o si un nombre no sigue la nomenclatura de la guía.
+
+Correrlas antes de cada commit.

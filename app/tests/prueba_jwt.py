@@ -11,7 +11,7 @@ from authlib.oidc.core import CodeIDToken
 # ==========================================
 
 ISSUER = "https://localhost:8443/realms/Cerberos.lab"
-CLIENT_ID = "cli-mesa-it-dev"
+CLIENT_ID = "cli-cerberos-dev"
 NONCE = secrets.token_urlsafe(32)
 
 ahora = int(time.time())

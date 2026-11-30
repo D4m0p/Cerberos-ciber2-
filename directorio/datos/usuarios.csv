@@ -1,6 +1,7 @@
 usuario,nombre,apellido,ou,cargo,grupos
 navarro.iliana,Iliana,Navarro,TI,Administrador de Sistemas,GRP_TI_ADMIN
 sanchez.andrea,Andrea,Sanchez,TI,Tecnico de Soporte,GRP_TI_TECNICO
+ramos.luis,Luis,Ramos,TI,Tecnico de Soporte,GRP_TI_TECNICO
 licona.hanna,Hanna,Licona,TI,Supervisor de Soporte,GRP_TI_SUPERVISOR
 moreno.david,David,Moreno,RRHH,Gerente de Recursos Humanos,GRP_RRHH_JEFE_AREA
 rodriguez.carlos,Carlos,Rodriguez,FIN,Gerente Financiero,GRP_FIN_JEFE_AREA

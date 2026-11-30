@@ -1,0 +1,22 @@
+Prueba de bloqueo tras 5 intentos fallidos (guía 7.2) — 30-11-2026
+Usuario temporal: prueba.bloqueo (OU=GEN, creado solo para esta prueba y borrado al terminar)
+
+Configuración
+  Samba:    Account lockout threshold 5 · duration 15 min · reset after 15 min
+  Keycloak: bruteForceProtected=true · failureFactor=5 · permanentLockout=false · espera 900 s
+
+Control previo: login con la contraseña correcta -> ENTRÓ (Keycloak entregó el código)
+
+Intento 1 con contraseña incorrecta -> rechazado
+Intento 2 con contraseña incorrecta -> rechazado
+Intento 3 con contraseña incorrecta -> rechazado
+Intento 4 con contraseña incorrecta -> rechazado
+Intento 5 con contraseña incorrecta -> rechazado
+Intento 6 con la contraseña CORRECTA -> rechazado (cuenta bloqueada)
+
+Keycloak (attack-detection/brute-force):
+  numFailures=5, disabled=true, numTemporaryLockouts=1
+  failedLoginNotBefore - lastFailure = 900 s (15 min)
+Eventos de Keycloak: 5 x LOGIN_ERROR invalid_user_credentials,
+  USER_DISABLED_BY_TEMPORARY_LOCKOUT, LOGIN_ERROR user_temporarily_disabled
+Samba (directorio): badPwdCount=5, lockoutTime fijado (cuenta bloqueada también en el directorio)

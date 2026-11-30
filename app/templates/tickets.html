@@ -24,11 +24,11 @@
     <div class="encabezado">
         <h1>Tickets</h1>
         <p>
-            {% if 'ROL_EMPLEADO' in roles %}Los que usted abrió
-            {% elif 'ROL_TECNICO' in roles %}Los que le asignaron
+            {% if 'ROL_EMPLEADO' in roles or 'ROL_INVITADO' in roles %}Los que usted abrió
+            {% elif 'ROL_TECNICO' in roles %}Los que le asignaron y los que usted abrió
             {% elif 'ROL_SUPERVISOR' in roles %}Todos, para asignarlos y priorizarlos
-            {% elif 'ROL_JEFE_AREA' in roles %}Los de su área
-            {% else %}Todos, en solo lectura{% endif %}
+            {% elif 'ROL_JEFE_AREA' in roles %}Los de su área y los que usted abrió
+            {% else %}Todos, en solo lectura salvo los que usted abrió{% endif %}
         </p>
     </div>
     <div class="lista">

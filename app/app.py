@@ -885,6 +885,8 @@ def pagina(plantilla, **contexto):
         realm=Config.KEYCLOAK_REALM,
         session_until=session.get("session_until", 0),
         # Secciones visibles en la navegacion (la API decide de verdad)
+        # Todos ven Tickets; Accesos sigue siendo solo para quien no es invitado
+        nav_tickets=bool(roles),
         nav_mesa=bool(roles - {"ROL_INVITADO"}),
         nav_auditoria=bool(roles & {"ROL_ADMIN", "ROL_AUDITOR"}),
         **contexto
@@ -917,7 +919,8 @@ def tickets():
         "tickets.html",
         activo="tickets",
         tickets=lista,
-        puede_crear="ROL_EMPLEADO" in roles_usuario()
+        # Toda persona del dominio puede reportar una falla (la API lo vuelve a comprobar)
+        puede_crear=bool(roles_usuario())
     )
 
 
@@ -952,8 +955,13 @@ def ticket_detalle(ticket_id):
     roles = roles_usuario()
     sub = session["user"]["sub"]
 
-    es_creador = "ROL_EMPLEADO" in roles and ticket["creador_sub"] == sub
-    es_tecnico = "ROL_TECNICO" in roles and ticket.get("tecnico_sub") == sub
+    # Mismas reglas que la API (SF-05: nadie atiende su propio ticket)
+    es_creador = ticket["creador_sub"] == sub
+    es_tecnico = (
+        "ROL_TECNICO" in roles
+        and ticket.get("tecnico_sub") == sub
+        and not es_creador
+    )
     es_supervisor = "ROL_SUPERVISOR" in roles
 
     tecnicos = []
@@ -970,7 +978,8 @@ def ticket_detalle(ticket_id):
         estados=["ABIERTO", "EN_PROCESO", "RESUELTO", "CERRADO"],
         prioridades=["BAJA", "MEDIA", "ALTA", "CRITICA"],
         puede_editar_texto=es_creador,
-        puede_cambiar_estado=es_tecnico or es_supervisor,
+        puede_cambiar_estado=es_tecnico or (es_supervisor and not es_creador),
+        puede_priorizar=es_supervisor and not es_creador,
         puede_asignar=es_supervisor,
         puede_comentar=es_creador or es_tecnico or es_supervisor
     )

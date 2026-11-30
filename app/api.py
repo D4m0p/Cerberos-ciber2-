@@ -14,6 +14,14 @@ api = Blueprint("api", __name__, url_prefix="/api")
 ESTADOS_TICKET = {"ABIERTO", "EN_PROCESO", "RESUELTO", "CERRADO"}
 PRIORIDADES = {"BAJA", "MEDIA", "ALTA", "CRITICA"}
 
+# Todos los roles de Cerberos. Cualquier persona del dominio puede reportar
+# una falla, sea cual sea su cargo; lo que cambia por rol es qué más puede
+# hacer con los tickets de otros.
+ROLES_CERBEROS = (
+    "ROL_ADMIN", "ROL_TECNICO", "ROL_SUPERVISOR", "ROL_JEFE_AREA",
+    "ROL_AUDITOR", "ROL_EMPLEADO", "ROL_INVITADO",
+)
+
 # Consultas base: agregan el nombre de usuario junto a cada sub.
 # Son texto fijo; los valores siempre van como parámetros.
 SQL_TICKETS = """
@@ -197,7 +205,7 @@ def salud():
 @api.route("/tickets", methods=["POST"])
 @require_token
 def crear_ticket():
-    if not tiene_rol("ROL_EMPLEADO"):
+    if not tiene_rol(*ROLES_CERBEROS):
         return respuesta_prohibida()
 
     if not tiene_scope("tickets:crear"):
@@ -248,10 +256,7 @@ def listar_tickets():
     if not tiene_scope("tickets:leer"):
         return jsonify({"error": "insufficient_scope"}), 403
 
-    if not tiene_rol(
-        "ROL_ADMIN", "ROL_AUDITOR", "ROL_TECNICO",
-        "ROL_SUPERVISOR", "ROL_JEFE_AREA", "ROL_EMPLEADO"
-    ):
+    if not tiene_rol(*ROLES_CERBEROS):
         return respuesta_prohibida()
 
     db = get_db()
@@ -276,10 +281,7 @@ def consultar_ticket(ticket_id):
     if not tiene_scope("tickets:leer"):
         return jsonify({"error": "insufficient_scope"}), 403
 
-    if not tiene_rol(
-        "ROL_ADMIN", "ROL_AUDITOR", "ROL_TECNICO",
-        "ROL_SUPERVISOR", "ROL_JEFE_AREA", "ROL_EMPLEADO"
-    ):
+    if not tiene_rol(*ROLES_CERBEROS):
         return respuesta_prohibida()
 
     db = get_db()
@@ -303,10 +305,10 @@ def consultar_ticket(ticket_id):
 @api.route("/tickets/<int:ticket_id>", methods=["PATCH"])
 @require_token
 def actualizar_ticket(ticket_id):
-    if not tiene_scope("tickets:actualizar"):
+    if not tiene_scope("tickets:escribir"):
         return jsonify({"error": "insufficient_scope"}), 403
 
-    if not tiene_rol("ROL_EMPLEADO", "ROL_TECNICO", "ROL_SUPERVISOR"):
+    if not tiene_rol(*ROLES_CERBEROS):
         return respuesta_prohibida()
 
     data = request.get_json(silent=True) or {}
@@ -324,18 +326,19 @@ def actualizar_ticket(ticket_id):
         roles = g.roles
         sub = g.principal.get("sub")
 
-        if tiene_rol("ROL_ADMIN", "ROL_AUDITOR", "ROL_JEFE_AREA"):
-            return respuesta_prohibida()
-
-        creador = (
-            tiene_rol("ROL_EMPLEADO")
-            and ticket["creador_sub"] == sub
-        )
+        # Cualquier rol edita el texto de los tickets que abrió.
+        # Admin, auditor, jefe de área e invitado solo llegan por aquí.
+        creador = ticket["creador_sub"] == sub
+        # SF-05: nadie atiende su propio ticket. El técnico no cambia el
+        # estado de un ticket que abrió él, y el supervisor, en los suyos,
+        # solo puede asignarlos a un técnico (no repriorizar ni cerrar).
         tecnico = (
             tiene_rol("ROL_TECNICO")
             and ticket["tecnico_sub"] == sub
+            and not creador
         )
         supervisor = tiene_rol("ROL_SUPERVISOR")
+        supervisor_ajeno = supervisor and not creador
 
         if not (creador or tecnico or supervisor):
             return respuesta_prohibida()
@@ -353,18 +356,19 @@ def actualizar_ticket(ticket_id):
                     return jsonify({"error": "descripcion_invalida"}), 400
                 permitidos["descripcion"] = data["descripcion"].strip()
 
-        if tecnico or supervisor:
+        if tecnico or supervisor_ajeno:
             if "estado" in data:
                 if data["estado"] not in ESTADOS_TICKET:
                     return jsonify({"error": "estado_invalido"}), 400
                 permitidos["estado"] = data["estado"]
 
-        if supervisor:
+        if supervisor_ajeno:
             if "prioridad" in data:
                 if data["prioridad"] not in PRIORIDADES:
                     return jsonify({"error": "prioridad_invalida"}), 400
                 permitidos["prioridad"] = data["prioridad"]
 
+        if supervisor:
             if "tecnico_sub" in data:
                 valor = data["tecnico_sub"]
                 if valor is not None and not isinstance(valor, str):
@@ -374,6 +378,12 @@ def actualizar_ticket(ticket_id):
                     return jsonify({
                         "error": "tecnico_invalido",
                         "message": "La persona asignada no es un técnico registrado."
+                    }), 400
+                # SF-05: un ticket no se asigna a quien lo abrió
+                if valor is not None and valor == ticket["creador_sub"]:
+                    return jsonify({
+                        "error": "tecnico_invalido",
+                        "message": "No se puede asignar un ticket a quien lo abrió."
                     }), 400
                 permitidos["tecnico_sub"] = valor
 
@@ -586,6 +596,14 @@ def ejecutar_solicitud_acceso(solicitud_id):
                 "message": "Solo se pueden ejecutar solicitudes aprobadas."
             }), 409
 
+        # SF-06: nadie se otorga a sí mismo un acceso. Hoy un técnico no
+        # puede crear solicitudes, pero se comprueba igual por si cambia.
+        if solicitud["creador_sub"] == g.principal.get("sub"):
+            return jsonify({
+                "error": "self_execution_forbidden",
+                "message": "No puede ejecutar una solicitud que usted pidió."
+            }), 403
+
         # Separación de funciones: quien aprueba no puede ejecutar.
         if solicitud["aprobador_sub"] == g.principal.get("sub"):
             return jsonify({
@@ -627,10 +645,7 @@ def listar_comentarios(ticket_id):
     if not tiene_scope("tickets:leer"):
         return jsonify({"error": "insufficient_scope"}), 403
 
-    if not tiene_rol(
-        "ROL_ADMIN", "ROL_AUDITOR", "ROL_TECNICO",
-        "ROL_SUPERVISOR", "ROL_JEFE_AREA", "ROL_EMPLEADO"
-    ):
+    if not tiene_rol(*ROLES_CERBEROS):
         return respuesta_prohibida()
 
     db = get_db()
@@ -662,10 +677,10 @@ def listar_comentarios(ticket_id):
 @api.route("/tickets/<int:ticket_id>/comentarios", methods=["POST"])
 @require_token
 def crear_comentario(ticket_id):
-    if not tiene_scope("tickets:comentar"):
+    if not tiene_scope("comentarios:escribir"):
         return jsonify({"error": "insufficient_scope"}), 403
 
-    if not tiene_rol("ROL_EMPLEADO", "ROL_TECNICO", "ROL_SUPERVISOR"):
+    if not tiene_rol(*ROLES_CERBEROS):
         return respuesta_prohibida()
 
     db = get_db()
@@ -682,10 +697,7 @@ def crear_comentario(ticket_id):
         sub = g.principal.get("sub")
 
         permitido = (
-            (
-                "ROL_EMPLEADO" in roles
-                and ticket["creador_sub"] == sub
-            )
+            ticket["creador_sub"] == sub
             or (
                 "ROL_TECNICO" in roles
                 and ticket["tecnico_sub"] == sub
@@ -759,7 +771,13 @@ def consultar_auditoria():
 @api.route("/estadisticas", methods=["GET"])
 @require_token
 def consultar_estadisticas():
-    if not tiene_scope("estadisticas:leer"):
+    # El invitado usa su propio scope (estadisticas:publicas) y solo recibe
+    # cifras agregadas; el resto de los roles necesita estadisticas:leer.
+    scope_necesario = (
+        "estadisticas:publicas" if tiene_rol("ROL_INVITADO")
+        else "estadisticas:leer"
+    )
+    if not tiene_scope(scope_necesario):
         return jsonify({"error": "insufficient_scope"}), 403
 
     roles = g.roles
@@ -878,7 +896,7 @@ def listar_tecnicos():
     if not tiene_rol("ROL_SUPERVISOR"):
         return respuesta_prohibida()
 
-    if not tiene_scope("tickets:actualizar"):
+    if not tiene_scope("tickets:escribir"):
         return jsonify({"error": "insufficient_scope"}), 403
 
     db = get_db()
@@ -928,7 +946,9 @@ def consultar_config():
             "Quien pide un acceso no lo aprueba",
             "El jefe de área solo aprueba solicitudes de su área",
             "Quien aprueba no ejecuta",
-            "El auditor solo lee"
+            "Nadie ejecuta un acceso que pidió",
+            "El auditor solo lee los registros de otros",
+            "Nadie atiende su propio ticket"
         ]
     }), 200
 

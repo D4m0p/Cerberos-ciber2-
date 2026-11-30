@@ -48,23 +48,28 @@ tail -n +2 datos/usuarios.csv | while IFS=, read -r usuario nombre apellido ou c
             --given-name="$nombre" --surname="$apellido" \
             --department="$ou" --job-title="$cargo" \
             --mail-address="$usuario@cerberos.lab" >/dev/null
+        # Cuentas de laboratorio: la contraseña no vence durante el proyecto
+        st user setexpiry "$usuario" --noexpiry >/dev/null
         echo "$usuario $clave" >> "$SECRETOS"
         echo "  creado     $usuario  (OU=$ou)"
     fi
     IFS=';' read -ra lista <<<"$grupos"
     for g in "${lista[@]}"; do
-        st group addmembers "$g" "$usuario" >/dev/null
+        # addmembers falla si ya es miembro: se comprueba antes
+        if ! st group listmembers "$g" | grep -qxF "$usuario"; then
+            st group addmembers "$g" "$usuario" >/dev/null
+        fi
     done
 done
 
 echo "== Cuenta de servicio =="
-if existe_usuario svc-cerberos-ldapbind; then
-    echo "  ya existe  svc-cerberos-ldapbind"
+if existe_usuario svc-cerberos-ldap; then
+    echo "  ya existe  svc-cerberos-ldap"
 else
-    st user add svc-cerberos-ldapbind "$SVC_LDAP_PASSWORD" --userou="OU=SERVICIOS,$RAIZ" \
+    st user add svc-cerberos-ldap "$SVC_LDAP_PASSWORD" --userou="OU=SERVICIOS,$RAIZ" \
         --description="Cuenta de servicio: lectura del directorio para la federacion de Keycloak" >/dev/null
-    st user setexpiry svc-cerberos-ldapbind --noexpiry >/dev/null
-    echo "  creada     svc-cerberos-ldapbind  (sin grupos de rol, solo lectura)"
+    st user setexpiry svc-cerberos-ldap --noexpiry >/dev/null
+    echo "  creada     svc-cerberos-ldap  (sin grupos de rol, solo lectura)"
 fi
 
 echo "Listo. Contraseñas iniciales de los usuarios en $SECRETOS (no se sube al repositorio)."

@@ -41,18 +41,20 @@
                 </select>
             </div>
             {% endif %}
-            {% if puede_asignar %}
+            {% if puede_priorizar %}
             <div class="campo">
                 <label for="prioridad">Prioridad</label>
                 <select id="prioridad" name="prioridad">
                     {% for p in prioridades %}<option value="{{ p }}" {{ 'selected' if p == ticket.prioridad }}>{{ ui.PRIORIDADES[p] }}</option>{% endfor %}
                 </select>
             </div>
+            {% endif %}
+            {% if puede_asignar %}
             <div class="campo">
                 <label for="tecnico_sub">Técnico asignado</label>
                 <select id="tecnico_sub" name="tecnico_sub">
                     <option value="">Sin asignar</option>
-                    {% for t in tecnicos %}<option value="{{ t.sub }}" {{ 'selected' if t.sub == ticket.tecnico_sub }}>{{ t.usuario }}</option>{% endfor %}
+                    {% for t in tecnicos if t.sub != ticket.creador_sub %}<option value="{{ t.sub }}" {{ 'selected' if t.sub == ticket.tecnico_sub }}>{{ t.usuario }}</option>{% endfor %}
                 </select>
             </div>
             {% endif %}

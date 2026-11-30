@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 
 REALM=proyecto-accesos
 REALM_ANTERIOR=Cerberos.lab
-CLIENTE=cli-mesa-it-dev
+CLIENTE=cli-cerberos-dev
 # URL de la app Flask. En la laptop del desarrollador el 5000 está ocupado:
 #   APP_URL=https://localhost:5443 ./configurar-realm.sh
 APP_URL=${APP_URL:-https://localhost:5000}
@@ -61,11 +61,13 @@ echo "ROPC e Implicit apagados; PKCE S256; redirect_uri $APP_URL/callback"
 # 4. Scopes ligados a roles (guía 8.2): Keycloak solo incluye el scope en el
 #    token si el usuario tiene alguno de los roles asignados al scope.
 paso "Scopes por rol"
+# Los scopes de tickets van a todos los roles: cualquiera reporta una falla.
+# La API limita a cada rol a sus propios tickets salvo lo que su cargo permite.
 declare -A SCOPES=(
-  ["tickets:crear"]="ROL_EMPLEADO"
-  ["tickets:leer"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO"
-  ["tickets:actualizar"]="ROL_EMPLEADO ROL_TECNICO ROL_SUPERVISOR"
-  ["tickets:comentar"]="ROL_EMPLEADO ROL_TECNICO ROL_SUPERVISOR"
+  ["tickets:crear"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
+  ["tickets:leer"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
+  ["tickets:escribir"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
+  ["comentarios:escribir"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
   ["accesos:crear"]="ROL_EMPLEADO"
   ["accesos:leer_propios"]="ROL_EMPLEADO"
   ["accesos:leer"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA"
@@ -73,7 +75,8 @@ declare -A SCOPES=(
   ["accesos:escribir"]="ROL_TECNICO"
   ["auditoria:leer"]="ROL_ADMIN ROL_AUDITOR"
   ["config:admin"]="ROL_ADMIN"
-  ["estadisticas:leer"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO ROL_INVITADO"
+  ["estadisticas:leer"]="ROL_ADMIN ROL_AUDITOR ROL_TECNICO ROL_SUPERVISOR ROL_JEFE_AREA ROL_EMPLEADO"
+  ["estadisticas:publicas"]="ROL_INVITADO"
 )
 for s in $(printf '%s\n' "${!SCOPES[@]}" | sort); do
   sid=$(kc get client-scopes -r "$REALM" --fields id,name --format csv --noquotes | awk -F, -v n="$s" '$2==n{print $1}')

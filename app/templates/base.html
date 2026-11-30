@@ -59,8 +59,10 @@
             {{ marca() }}
             <div class="nav__enlaces">
                 <a class="pildora {{ 'pildora--activa' if activo == 'panel' }}" href="{{ url_for('dashboard') }}">Panel</a>
-                {% if nav_mesa %}
+                {% if nav_tickets %}
                 <a class="pildora {{ 'pildora--activa' if activo == 'tickets' }}" href="{{ url_for('tickets') }}">Tickets</a>
+                {% endif %}
+                {% if nav_mesa %}
                 <a class="pildora {{ 'pildora--activa' if activo == 'accesos' }}" href="{{ url_for('accesos') }}">Accesos</a>
                 {% endif %}
                 {% if nav_auditoria %}
