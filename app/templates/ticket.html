@@ -107,5 +107,8 @@
     {% endif %}
 </section>
 
-<p><a class="boton boton--claro" href="{{ url_for('tickets') }}">Volver a los tickets</a></p>
+<p class="acciones">
+    <a class="boton boton--claro" href="{{ url_for('tickets') }}">Volver a los tickets</a>
+    {% if 'ROL_AUDITOR' in roles %}<a class="boton boton--peligro" href="{{ url_for('alertas', recurso='TICKET', id=ticket.id) }}">Notificar como extraño</a>{% endif %}
+</p>
 {% endblock %}

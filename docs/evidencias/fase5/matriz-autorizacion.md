@@ -47,6 +47,9 @@
 | cuenta:escribir_propios | Cerrar las otras sesiones propias (todos los roles) |
 | identidades:leer | Ver el panel de identidades: usuarios, TOTP, bloqueos y eventos de login (ROL_ADMIN, ROL_AUDITOR) |
 | identidades:admin | Desbloquear una cuenta o pedir un TOTP nuevo (solo ROL_ADMIN) |
+| alertas:crear | Levantar una alerta sobre un ticket o una solicitud extraña (solo ROL_AUDITOR) |
+| alertas:leer | Ver las alertas del auditor (ROL_ADMIN, ROL_SUPERVISOR, ROL_AUDITOR) |
+| alertas:escribir | Marcar una alerta como revisada o descartada (ROL_ADMIN, ROL_SUPERVISOR) |
 
 ### 4. Restricciones y justificación por rol
 
@@ -63,7 +66,7 @@ Es el supervisor de la mesa de ayuda de TI: ve todos los tickets, define estado 
 Consulta información de su área y aprueba o rechaza solicitudes de esa misma área. No puede aprobar ni rechazar solicitudes propias y no puede ejecutar solicitudes. Puede abrir tickets propios.
 
 **ROL_AUDITOR**
-Tiene acceso de consulta y auditoría, sin operaciones de escritura: ve todos los tickets, pero no los crea, no los modifica ni los comenta. Esta separación protege la independencia de la revisión.
+Tiene acceso de consulta y auditoría, sin operaciones de escritura: ve todos los tickets, pero no los crea, no los modifica ni los comenta. Esta separación protege la independencia de la revisión. Cuando ve algo extraño (un ticket o una solicitud sin justificación, fuera de horario, con conflicto de interés, duplicada o con acceso excesivo) levanta una **alerta**: es un registro aparte que avisa al administrador y al supervisor, y no cambia el ticket ni la solicitud.
 
 **ROL_EMPLEADO**
 Puede crear tickets y solicitudes de acceso, consultar sus propios registros y actualizar los campos permitidos de sus tickets. No puede consultar ni modificar recursos ajenos.
@@ -81,6 +84,7 @@ Puede abrir tickets propios y consultar estadísticas agregadas. No ve tickets a
 - SF-06: nadie ejecuta una solicitud de acceso que pidió (control adicional: hoy el técnico no puede crear solicitudes).
 - SF-07: el administrador no puede desbloquear ni reiniciar el TOTP de su propia cuenta; tampoco actuar sobre cuentas de servicio.
 - SF-08: un ticket **cerrado** es definitivo: nadie lo reabre, lo modifica, lo reasigna ni lo comenta (la API responde 409). Quien no puede ver el ticket recibe 403, sin enterarse de su estado.
+- SF-09: nadie revisa una alerta sobre un registro en el que participó (quien abrió o atiende el ticket; quien pidió, aprobó o ejecutó la solicitud). El auditor que la levanta tampoco la cierra: la revisan el administrador o el supervisor.
 
 ### 6. Mi cuenta y panel de identidades (30-11-2026)
 

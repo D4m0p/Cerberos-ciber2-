@@ -3,7 +3,19 @@
 {%- set ESTADOS = {
     "ABIERTO": "Abierto", "EN_PROCESO": "En proceso", "RESUELTO": "Resuelto", "CERRADO": "Cerrado",
     "PENDIENTE": "Pendiente", "APROBADA": "Aprobada", "RECHAZADA": "Rechazada", "EJECUTADA": "Acceso otorgado",
-    "EXITOSO": "Permitido", "DENEGADO": "Denegado"
+    "EXITOSO": "Permitido", "DENEGADO": "Denegado",
+    "ABIERTA": "Sin revisar", "REVISADA": "Revisada", "DESCARTADA": "Descartada"
+} -%}
+
+{#- Motivos por los que el auditor marca algo como extraño (los valida la API) -#}
+{%- set MOTIVOS_ALERTA = {
+    "SIN_JUSTIFICACION": "Sin justificación clara",
+    "FUERA_DE_HORARIO": "Hecho fuera de horario",
+    "CONFLICTO_DE_INTERES": "Conflicto de interés",
+    "DUPLICADO": "Duplicado o repetido",
+    "POSIBLE_FRAUDE": "Posible fraude o abuso",
+    "ACCESO_EXCESIVO": "Pide más acceso del que necesita",
+    "OTRO": "Otro"
 } -%}
 
 {%- set PRIORIDADES = {"BAJA": "Baja", "MEDIA": "Media", "ALTA": "Alta", "CRITICA": "Crítica"} -%}

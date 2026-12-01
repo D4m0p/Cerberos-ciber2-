@@ -55,6 +55,12 @@
             <div><p class="item__titulo">Otorgar accesos aprobados</p><p class="item__texto">Ejecute las solicitudes que el jefe de área ya aprobó.</p></div>
         </a>
         {% endif %}
+        {% if nav_alertas %}
+        <a class="item" href="{{ url_for('alertas') }}">
+            <div class="item__numero">{{ alertas_abiertas if alertas_abiertas is not none else '⚑' }}</div>
+            <div><p class="item__titulo">{% if 'ROL_AUDITOR' in roles %}Notificar algo extraño{% else %}Alertas del auditor{% endif %}</p><p class="item__texto">{% if 'ROL_AUDITOR' in roles %}Marque un ticket o una solicitud sospechosa: avisa al administrador y al supervisor sin modificarla.{% elif alertas_abiertas %}Hay {{ alertas_abiertas }} sin revisar. Revíselas y deje constancia de qué se hizo.{% else %}No hay alertas pendientes.{% endif %}</p></div>
+        </a>
+        {% endif %}
         {% if nav_auditoria %}
         <a class="item" href="{{ url_for('auditoria') }}">
             <div class="item__numero">!</div>

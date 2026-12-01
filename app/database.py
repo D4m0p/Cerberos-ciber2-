@@ -65,6 +65,22 @@ def init_db():
             ultimo_acceso TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
 
+        -- Alertas del auditor: marca un ticket o una solicitud como extraño.
+        -- Es un registro aparte: no cambia el recurso observado (SF-03).
+        CREATE TABLE IF NOT EXISTS alertas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            recurso TEXT NOT NULL CHECK (recurso IN ('TICKET', 'ACCESO')),
+            recurso_id INTEGER NOT NULL,
+            motivo TEXT NOT NULL,
+            detalle TEXT NOT NULL,
+            estado TEXT NOT NULL DEFAULT 'ABIERTA',
+            autor_sub TEXT NOT NULL,
+            revisor_sub TEXT,
+            respuesta TEXT,
+            fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            fecha_revision TIMESTAMP
+        );
+
         CREATE TABLE IF NOT EXISTS auditoria (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             usuario_sub TEXT NOT NULL,

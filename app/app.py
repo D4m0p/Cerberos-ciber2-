@@ -437,9 +437,17 @@ def dashboard():
     # (asi los tecnicos aparecen disponibles para asignar).
     _, estadisticas = llamar_api("GET", "/estadisticas")
 
+    # Aviso de alertas del auditor pendientes para quien las revisa
+    alertas_abiertas = None
+    if roles_usuario() & ROLES_VEN_ALERTAS:
+        codigo_a, lista_a = llamar_api("GET", "/alertas", params={"estado": "ABIERTA"})
+        if codigo_a == 200:
+            alertas_abiertas = len(lista_a)
+
     return pagina(
         "dashboard.html",
         activo="panel",
+        alertas_abiertas=alertas_abiertas,
         estadisticas=estadisticas if isinstance(estadisticas, dict) else None,
         # Todos reportan fallas salvo el auditor, que solo lee (SF-03)
         puede_reportar=bool(roles_usuario() - {"ROL_AUDITOR"})
@@ -835,6 +843,9 @@ def pruebas_api():
 # La autorizacion real ocurre en la API; aqui solo se decide que botones
 # mostrar. Si alguien fuerza una accion, la API la niega y la audita.
 
+ROLES_VEN_ALERTAS = {"ROL_ADMIN", "ROL_SUPERVISOR", "ROL_AUDITOR"}
+
+
 def roles_usuario():
     return set(session.get("user", {}).get("roles", []))
 
@@ -902,6 +913,7 @@ def pagina(plantilla, **contexto):
         nav_mesa=bool(roles - {"ROL_INVITADO"}),
         nav_auditoria=bool(roles & {"ROL_ADMIN", "ROL_AUDITOR"}),
         nav_identidades=bool(roles & {"ROL_ADMIN", "ROL_AUDITOR"}),
+        nav_alertas=bool(roles & ROLES_VEN_ALERTAS),
         **contexto
     )
 
@@ -1174,6 +1186,67 @@ def acceso_accion(solicitud_id, accion):
     mensaje_api(codigo, cuerpo, textos[accion])
 
     return redirect(url_for("accesos"))
+
+
+# ---------- Alertas del auditor ----------
+
+@app.route("/alertas")
+@login_required
+def alertas():
+    filtro = request.args.get("estado", "")
+    codigo, lista = llamar_api(
+        "GET", "/alertas", params={"estado": filtro} if filtro else None
+    )
+
+    if codigo != 200:
+        return sin_sesion_o_error(codigo, lista)
+
+    roles = roles_usuario()
+    sub = session["user"]["sub"]
+    return pagina(
+        "alertas.html",
+        activo="alertas",
+        alertas=lista,
+        filtro=filtro,
+        mi_sub=sub,
+        puede_alertar="ROL_AUDITOR" in roles,
+        puede_revisar=bool(roles & {"ROL_ADMIN", "ROL_SUPERVISOR"}),
+        # Si llega desde un ticket o una solicitud, el formulario ya viene lleno
+        recurso=request.args.get("recurso", "TICKET").upper(),
+        recurso_id=request.args.get("id", type=int) or "",
+    )
+
+
+@app.route("/alertas/nueva", methods=["POST"])
+@login_required
+def alerta_nueva():
+    if not csrf_valido():
+        return "Solicitud no autorizada", 403
+
+    codigo, cuerpo = llamar_api("POST", "/alertas", {
+        "recurso": request.form.get("recurso", ""),
+        "recurso_id": request.form.get("recurso_id", ""),
+        "motivo": request.form.get("motivo", ""),
+        "detalle": request.form.get("detalle", ""),
+    })
+    mensaje_api(codigo, cuerpo)
+
+    return redirect(url_for("alertas"))
+
+
+@app.route("/alertas/<int:alerta_id>/revisar", methods=["POST"])
+@login_required
+def alerta_revisar(alerta_id):
+    if not csrf_valido():
+        return "Solicitud no autorizada", 403
+
+    codigo, cuerpo = llamar_api("POST", f"/alertas/{alerta_id}/revisar", {
+        "decision": request.form.get("decision", ""),
+        "respuesta": request.form.get("respuesta", ""),
+    })
+    mensaje_api(codigo, cuerpo)
+
+    return redirect(url_for("alertas"))
 
 
 # ---------- Auditoria y configuracion ----------

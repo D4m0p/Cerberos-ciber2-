@@ -31,12 +31,12 @@ T = "tickets:crear tickets:leer tickets:escribir comentarios:escribir"
 C = "cuenta:leer_propios cuenta:escribir_propios"
 SCOPES = {
     "ROL_ADMIN": f"{T} {C} accesos:leer auditoria:leer config:admin estadisticas:leer "
-                 "identidades:leer identidades:admin",
+                 "identidades:leer identidades:admin alertas:leer alertas:escribir",
     "ROL_TECNICO": f"{T} {C} accesos:leer accesos:escribir estadisticas:leer",
-    "ROL_SUPERVISOR": f"{T} {C} accesos:leer estadisticas:leer",
+    "ROL_SUPERVISOR": f"{T} {C} accesos:leer estadisticas:leer alertas:leer alertas:escribir",
     "ROL_JEFE_AREA": f"{T} {C} accesos:leer accesos:aprobar estadisticas:leer",
     "ROL_AUDITOR": f"tickets:leer {C} accesos:leer auditoria:leer estadisticas:leer "
-                   "identidades:leer",
+                   "identidades:leer alertas:crear alertas:leer",
     "ROL_EMPLEADO": f"{T} {C} accesos:crear accesos:leer_propios estadisticas:leer",
     "ROL_INVITADO": f"{T} {C} estadisticas:publicas",
 }
@@ -479,3 +479,74 @@ class CuentaEIdentidades(Base):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class AlertasDelAuditor(Base):
+    def alerta(self, recurso, recurso_id, esperado=201):
+        r = self.estado("post", "/api/alertas", "auditor", esperado, json={
+            "recurso": recurso, "recurso_id": recurso_id,
+            "motivo": "SIN_JUSTIFICACION", "detalle": "pide demasiado sin motivo"})
+        return r.get_json().get("alerta_id")
+
+    def revisar(self, usuario, alerta_id, esperado, decision="REVISADA"):
+        return self.estado("post", f"/api/alertas/{alerta_id}/revisar", usuario, esperado,
+                           json={"decision": decision, "respuesta": "se habló con el área"})
+
+    def test_solo_el_auditor_crea_alertas(self):
+        tid = self.ticket("empleado_rrhh")
+        for u in USUARIOS:
+            if u == "auditor":
+                continue
+            with self.subTest(usuario=u):
+                # Aunque el token trajera el scope, el rol no alcanza
+                self.estado("post", "/api/alertas", u, 403, scopes=SCOPES[USUARIOS[u][1]] +
+                            " alertas:crear", json={"recurso": "TICKET", "recurso_id": tid,
+                                                    "motivo": "OTRO", "detalle": "prueba"})
+
+    def test_la_alerta_no_modifica_el_ticket(self):
+        tid = self.ticket("empleado_rrhh")
+        self.como("auditor")
+        antes = self.c.get(f"/api/tickets/{tid}", headers=H).get_json()
+        self.alerta("TICKET", tid)
+        self.como("auditor")
+        self.assertEqual(self.c.get(f"/api/tickets/{tid}", headers=H).get_json(), antes)
+        # Sigue sin poder tocar el ticket (SF-03)
+        self.estado("patch", f"/api/tickets/{tid}", "auditor", 403, json={"estado": "CERRADO"})
+
+    def test_quien_ve_las_alertas(self):
+        self.alerta("ACCESO", self.solicitud())
+        for u, (_, rol, _) in USUARIOS.items():
+            with self.subTest(usuario=u):
+                esperado = 200 if rol in ("ROL_ADMIN", "ROL_SUPERVISOR", "ROL_AUDITOR") else 403
+                self.estado("get", "/api/alertas", u, esperado)
+
+    def test_validaciones_y_duplicados(self):
+        tid = self.ticket("empleado_fin")
+        self.alerta("TICKET", 999999, 404)
+        self.estado("post", "/api/alertas", "auditor", 400,
+                    json={"recurso": "TICKET", "recurso_id": tid, "motivo": "INVENTADO",
+                          "detalle": "algo raro"})
+        self.estado("post", "/api/alertas", "auditor", 400,
+                    json={"recurso": "USUARIO", "recurso_id": tid, "motivo": "OTRO",
+                          "detalle": "algo raro"})
+        self.alerta("TICKET", tid)
+        self.alerta("TICKET", tid, 409)
+
+    def test_revision_por_gestores(self):
+        aid = self.alerta("TICKET", self.ticket("empleado_fin"))
+        for u in ("auditor", "tecnico", "jefe_fin", "empleado_fin", "invitado"):
+            with self.subTest(usuario=u):
+                self.revisar(u, aid, 403)
+        self.revisar("supervisor", aid, 200)
+        # Una alerta revisada no se vuelve a decidir
+        self.revisar("admin", aid, 409, "DESCARTADA")
+
+    def test_sf09_nadie_revisa_una_alerta_sobre_lo_suyo(self):
+        # Ticket abierto por el admin: el admin no puede revisar su alerta
+        aid = self.alerta("TICKET", self.ticket("admin"))
+        self.revisar("admin", aid, 403)
+        self.revisar("supervisor", aid, 200)
+        # Ticket asignado a un técnico... y abierto por el supervisor
+        aid = self.alerta("TICKET", self.ticket("supervisor"))
+        self.revisar("supervisor", aid, 403)
+        self.revisar("admin", aid, 200, "DESCARTADA")

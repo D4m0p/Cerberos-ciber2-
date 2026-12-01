@@ -51,6 +51,9 @@
                     </form>
                 </div>
                 {% endif %}
+                {% if 'ROL_AUDITOR' in roles %}
+                <a class="boton boton--chico boton--peligro" href="{{ url_for('alertas', recurso='ACCESO', id=s.id) }}">Notificar</a>
+                {% endif %}
                 {% if s.puede_ejecutar %}
                 <form class="en-linea" action="{{ url_for('acceso_accion', solicitud_id=s.id, accion='ejecutar') }}" method="POST" data-confirmar="¿Confirma que otorgó el acceso a {{ s.sistema }}?">
                     {{ ui.csrf() }}<button class="boton boton--chico boton--acento" type="submit">Otorgar acceso</button>

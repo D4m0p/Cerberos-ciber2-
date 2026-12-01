@@ -84,6 +84,11 @@ declare -A SCOPES=(
   # Panel de identidades: el auditor solo lee; acciones solo el admin
   ["identidades:leer"]="ROL_ADMIN ROL_AUDITOR"
   ["identidades:admin"]="ROL_ADMIN"
+  # Alertas: el auditor avisa de algo extraño sin modificarlo (SF-03);
+  # el admin y el supervisor las leen y las revisan (SF-09)
+  ["alertas:crear"]="ROL_AUDITOR"
+  ["alertas:leer"]="ROL_ADMIN ROL_SUPERVISOR ROL_AUDITOR"
+  ["alertas:escribir"]="ROL_ADMIN ROL_SUPERVISOR"
 )
 for s in $(printf '%s\n' "${!SCOPES[@]}" | sort); do
   sid=$(kc get client-scopes -r "$REALM" --fields id,name --format csv --noquotes | awk -F, -v n="$s" '$2==n{print $1}')

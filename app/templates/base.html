@@ -68,6 +68,9 @@
                 {% if nav_auditoria %}
                 <a class="pildora {{ 'pildora--activa' if activo == 'auditoria' }}" href="{{ url_for('auditoria') }}">Auditoría</a>
                 {% endif %}
+                {% if nav_alertas %}
+                <a class="pildora {{ 'pildora--activa' if activo == 'alertas' }}" href="{{ url_for('alertas') }}">Alertas</a>
+                {% endif %}
                 {% if nav_identidades %}
                 <a class="pildora {{ 'pildora--activa' if activo == 'identidades' }}" href="{{ url_for('identidades') }}">Identidades</a>
                 {% endif %}

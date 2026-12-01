@@ -1151,6 +1151,179 @@ def reiniciar_totp_identidad(user_id):
 
 
 # --------------------------------------------------
+# ALERTAS DEL AUDITOR
+# --------------------------------------------------
+# El auditor sigue sin tocar tickets ni solicitudes (SF-03): una alerta es un
+# registro aparte que avisa a quien gestiona la mesa de ayuda. Solo el
+# auditor las crea; solo el admin o el supervisor las revisan, y nunca una
+# alerta sobre algo en lo que participaron (SF-09).
+
+MOTIVOS_ALERTA = {
+    "SIN_JUSTIFICACION", "FUERA_DE_HORARIO", "CONFLICTO_DE_INTERES",
+    "DUPLICADO", "POSIBLE_FRAUDE", "ACCESO_EXCESIVO", "OTRO",
+}
+ROLES_VEN_ALERTAS = ("ROL_ADMIN", "ROL_SUPERVISOR", "ROL_AUDITOR")
+
+SQL_ALERTAS = """
+    SELECT a.*, ua.usuario AS autor_usuario, ur.usuario AS revisor_usuario
+    FROM alertas a
+    LEFT JOIN usuarios ua ON ua.sub = a.autor_sub
+    LEFT JOIN usuarios ur ON ur.sub = a.revisor_sub
+"""
+
+
+def _recurso_alertado(db, recurso, recurso_id):
+    """Devuelve el ticket o la solicitud a la que apunta una alerta."""
+    if recurso == "TICKET":
+        return db.execute("SELECT * FROM tickets WHERE id = ?",
+                          (recurso_id,)).fetchone()
+    return db.execute("SELECT * FROM solicitudes_acceso WHERE id = ?",
+                      (recurso_id,)).fetchone()
+
+
+def _participantes(recurso, fila):
+    """Personas que intervinieron en el recurso alertado (SF-09)."""
+    if recurso == "TICKET":
+        campos = ("creador_sub", "tecnico_sub")
+    else:
+        campos = ("creador_sub", "aprobador_sub", "ejecutor_sub")
+    return {fila[c] for c in campos if fila[c]}
+
+
+@api.route("/alertas", methods=["POST"])
+@require_token
+def crear_alerta():
+    # Solo el auditor levanta alertas: es su forma de actuar sin modificar
+    if not tiene_rol("ROL_AUDITOR"):
+        return respuesta_prohibida()
+
+    if not tiene_scope("alertas:crear"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    datos = request.get_json(silent=True) or {}
+    recurso = str(datos.get("recurso", "")).upper()
+    motivo = str(datos.get("motivo", "")).upper()
+    detalle = str(datos.get("detalle", "")).strip()
+    try:
+        recurso_id = int(datos.get("recurso_id"))
+    except (TypeError, ValueError):
+        recurso_id = 0
+
+    if recurso not in ("TICKET", "ACCESO") or recurso_id <= 0:
+        return jsonify({"error": "invalid_request",
+                        "message": "Indique un ticket o una solicitud válida."}), 400
+    if motivo not in MOTIVOS_ALERTA:
+        return jsonify({"error": "invalid_request",
+                        "message": "Motivo de alerta no válido."}), 400
+    if not 5 <= len(detalle) <= 1000:
+        return jsonify({"error": "invalid_request",
+                        "message": "Explique en 5 a 1000 caracteres qué es lo extraño."}), 400
+
+    sub = g.principal.get("sub")
+    db = get_db()
+    try:
+        if not _recurso_alertado(db, recurso, recurso_id):
+            return jsonify({"error": "not_found",
+                            "message": "No existe ese ticket o solicitud."}), 404
+
+        repetida = db.execute("""
+            SELECT 1 FROM alertas
+            WHERE recurso = ? AND recurso_id = ? AND autor_sub = ? AND estado = 'ABIERTA'
+        """, (recurso, recurso_id, sub)).fetchone()
+        if repetida:
+            return jsonify({"error": "conflict",
+                            "message": "Ya tiene una alerta abierta sobre este registro."}), 409
+
+        cursor = db.execute("""
+            INSERT INTO alertas (recurso, recurso_id, motivo, detalle, autor_sub)
+            VALUES (?, ?, ?, ?, ?)
+        """, (recurso, recurso_id, motivo, detalle, sub))
+        db.commit()
+        alerta_id = cursor.lastrowid
+    finally:
+        db.close()
+
+    registrar_auditoria("CREAR", "ALERTA", alerta_id,
+                        detalle=f"{motivo} sobre {recurso} {recurso_id}")
+    return jsonify({"mensaje": "Alerta enviada al administrador y al supervisor.",
+                    "alerta_id": alerta_id}), 201
+
+
+@api.route("/alertas", methods=["GET"])
+@require_token
+def listar_alertas():
+    if not tiene_rol(*ROLES_VEN_ALERTAS):
+        return respuesta_prohibida()
+
+    if not tiene_scope("alertas:leer"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    estado = request.args.get("estado", "").upper()
+    filtro = "WHERE a.estado = ?" if estado in ("ABIERTA", "REVISADA", "DESCARTADA") else ""
+    db = get_db()
+    try:
+        filas = db.execute(
+            f"{SQL_ALERTAS} {filtro} ORDER BY a.estado = 'ABIERTA' DESC, a.id DESC LIMIT 200",
+            (estado,) if filtro else ()
+        ).fetchall()
+    finally:
+        db.close()
+
+    return jsonify([dict(f) for f in filas]), 200
+
+
+@api.route("/alertas/<int:alerta_id>/revisar", methods=["POST"])
+@require_token
+def revisar_alerta(alerta_id):
+    if not tiene_rol(*ROLES_GESTORES):
+        return respuesta_prohibida()
+
+    if not tiene_scope("alertas:escribir"):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    datos = request.get_json(silent=True) or {}
+    decision = str(datos.get("decision", "")).upper()
+    respuesta = str(datos.get("respuesta", "")).strip()
+
+    if decision not in ("REVISADA", "DESCARTADA"):
+        return jsonify({"error": "invalid_request",
+                        "message": "La decisión debe ser REVISADA o DESCARTADA."}), 400
+    if not 3 <= len(respuesta) <= 1000:
+        return jsonify({"error": "invalid_request",
+                        "message": "Escriba qué se hizo con la alerta (3 a 1000 caracteres)."}), 400
+
+    sub = g.principal.get("sub")
+    db = get_db()
+    try:
+        alerta = db.execute("SELECT * FROM alertas WHERE id = ?", (alerta_id,)).fetchone()
+        if not alerta:
+            return jsonify({"error": "not_found"}), 404
+
+        recurso = _recurso_alertado(db, alerta["recurso"], alerta["recurso_id"])
+        # SF-09: nadie revisa una alerta sobre algo en lo que participó
+        if recurso and sub in _participantes(alerta["recurso"], recurso):
+            return jsonify({"error": "conflict_of_interest",
+                            "message": "No puede revisar una alerta sobre un registro en el que participó."}), 403
+
+        cursor = db.execute("""
+            UPDATE alertas
+            SET estado = ?, respuesta = ?, revisor_sub = ?, fecha_revision = CURRENT_TIMESTAMP
+            WHERE id = ? AND estado = 'ABIERTA'
+        """, (decision, respuesta, sub, alerta_id))
+        db.commit()
+    finally:
+        db.close()
+
+    if cursor.rowcount == 0:
+        return jsonify({"error": "conflict",
+                        "message": "La alerta ya fue revisada."}), 409
+
+    registrar_auditoria("REVISAR", "ALERTA", alerta_id, detalle=decision)
+    texto = "Alerta marcada como revisada." if decision == "REVISADA" else "Alerta descartada."
+    return jsonify({"mensaje": texto}), 200
+
+
+# --------------------------------------------------
 # BORRADO: NADIE BORRA (trazabilidad) – CP-05
 # --------------------------------------------------
 

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block titulo %}Alertas{% endblock %}
+{% block contenido %}
+{% if puede_alertar %}
+<section class="tarjeta tarjeta--holgada">
+    <h2>Notificar algo extraño</h2>
+    <p class="rotulo">La alerta avisa al administrador y al supervisor. No cambia el ticket ni la solicitud: usted sigue siendo de solo lectura.</p>
+    <form class="formulario" action="{{ url_for('alerta_nueva') }}" method="POST">
+        {{ ui.csrf() }}
+        <div class="fila-campos">
+            <div class="campo">
+                <label for="recurso">Qué quiere señalar</label>
+                <select id="recurso" name="recurso">
+                    <option value="TICKET" {{ 'selected' if recurso == 'TICKET' }}>Un ticket</option>
+                    <option value="ACCESO" {{ 'selected' if recurso == 'ACCESO' }}>Una solicitud de acceso</option>
+                </select>
+            </div>
+            <div class="campo">
+                <label for="recurso_id">Número</label>
+                <input id="recurso_id" name="recurso_id" type="number" min="1" required value="{{ recurso_id }}">
+            </div>
+            <div class="campo">
+                <label for="motivo">Motivo</label>
+                <select id="motivo" name="motivo">
+                    {% for valor, texto in ui.MOTIVOS_ALERTA.items() %}<option value="{{ valor }}">{{ texto }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+        <div class="campo">
+            <label for="detalle">Qué le parece extraño</label>
+            <textarea id="detalle" name="detalle" minlength="5" maxlength="1000" required></textarea>
+        </div>
+        <div class="acciones"><button class="boton boton--acento" type="submit">Enviar alerta</button></div>
+    </form>
+</section>
+{% endif %}
+
+<section class="tarjeta">
+    <div class="encabezado">
+        <h1>Alertas del auditor</h1>
+        <div class="acciones">
+            <a class="pildora {{ 'pildora--activa' if not filtro }}" href="{{ url_for('alertas') }}">Todas</a>
+            <a class="pildora {{ 'pildora--activa' if filtro == 'ABIERTA' }}" href="{{ url_for('alertas', estado='ABIERTA') }}">Sin revisar</a>
+            <a class="pildora {{ 'pildora--activa' if filtro == 'REVISADA' }}" href="{{ url_for('alertas', estado='REVISADA') }}">Revisadas</a>
+            <a class="pildora {{ 'pildora--activa' if filtro == 'DESCARTADA' }}" href="{{ url_for('alertas', estado='DESCARTADA') }}">Descartadas</a>
+        </div>
+    </div>
+    <div class="lista">
+        {% for a in alertas %}
+        <div class="item">
+            <div class="item__numero">{{ a.id }}</div>
+            <div>
+                <p class="item__titulo">
+                    {% if a.recurso == 'TICKET' %}<a href="{{ url_for('ticket_detalle', ticket_id=a.recurso_id) }}">Ticket {{ a.recurso_id }}</a>
+                    {% else %}<a href="{{ url_for('accesos') }}">Solicitud de acceso {{ a.recurso_id }}</a>{% endif %}
+                    · {{ ui.MOTIVOS_ALERTA.get(a.motivo, a.motivo) }}
+                </p>
+                <p class="item__texto">{{ a.detalle }}</p>
+                <div class="item__meta">
+                    <span class="etiqueta">Levantó {{ a.autor_usuario or 'auditor' }}</span>
+                    <span class="etiqueta">{{ ui.fecha(a.fecha_creacion) }} UTC</span>
+                    {% if a.revisor_usuario %}<span class="etiqueta">Revisó {{ a.revisor_usuario }}</span>{% endif %}
+                </div>
+                {% if a.respuesta %}<p class="item__texto"><strong>Respuesta:</strong> {{ a.respuesta }}</p>{% endif %}
+                {% if puede_revisar and a.estado == 'ABIERTA' %}
+                <form class="formulario" action="{{ url_for('alerta_revisar', alerta_id=a.id) }}" method="POST">
+                    {{ ui.csrf() }}
+                    <div class="campo">
+                        <label for="respuesta-{{ a.id }}">Qué se hizo</label>
+                        <input id="respuesta-{{ a.id }}" name="respuesta" minlength="3" maxlength="1000" required>
+                    </div>
+                    <div class="acciones">
+                        <button class="boton boton--chico" type="submit" name="decision" value="REVISADA">Marcar revisada</button>
+                        <button class="boton boton--chico boton--claro" type="submit" name="decision" value="DESCARTADA">Descartar</button>
+                    </div>
+                </form>
+                {% endif %}
+            </div>
+            <div class="item__lado">{{ ui.estado(a.estado) }}</div>
+        </div>
+        {% else %}
+        <div class="vacio">No hay alertas con este filtro.</div>
+        {% endfor %}
+    </div>
+    {% if puede_revisar %}<p class="rotulo">Si usted participó en el ticket o la solicitud, la API no le deja revisar la alerta (SF-09): la revisa la otra persona gestora.</p>{% endif %}
+</section>
+{% endblock %}
