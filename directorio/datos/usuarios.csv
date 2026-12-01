@@ -10,3 +10,9 @@ hernandez.isnayana,Isnayana,Hernandez,RRHH,Analista de RRHH,GRP_RRHH_EMPLEADO
 gonzalez.maria,Maria,Gonzalez,FIN,Contador Junior,GRP_FIN_EMPLEADO
 diaz.jorge,Jorge,Diaz,GEN,Invitado,GRP_GEN_INVITADO
 demo.estudiante,Estudiante,Demo,RRHH,Usuario de demostracion,GRP_RRHH_EMPLEADO
+demo.admin,Admin,Demo,TI,Administrador de demostracion,GRP_TI_ADMIN
+demo.tecnico,Tecnico,Demo,TI,Tecnico de demostracion,GRP_TI_TECNICO
+demo.supervisor,Supervisor,Demo,TI,Supervisor de demostracion,GRP_TI_SUPERVISOR
+demo.jefe,Jefe,Demo,RRHH,Jefe de area de demostracion,GRP_RRHH_JEFE_AREA
+demo.auditor,Auditor,Demo,AUD,Auditor de demostracion,GRP_AUD_AUDITOR
+demo.invitado,Invitado,Demo,GEN,Invitado de demostracion,GRP_GEN_INVITADO
